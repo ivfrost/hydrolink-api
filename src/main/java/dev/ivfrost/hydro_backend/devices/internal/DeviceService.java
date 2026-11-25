@@ -160,6 +160,15 @@ public class DeviceService {
       throw new BadCredentialsException("Invalid provisioning token");
     }
 
+    // A linked device belongs to a user. Rotating its secret would invalidate
+    // that user's app link, so refuse until the device is unlinked.
+    deviceRepository.findByKey(req.key())
+        .filter(existing -> existing.getUserId() != null)
+        .ifPresent(existing -> {
+          throw new DeviceLinkException(
+              "Device is already linked; unlink it before reprovisioning");
+        });
+
     requireKnownSkuAndSameSku(req);
     Device device = deviceMapper.deviceProvisionRequestToDevice(req);
 
