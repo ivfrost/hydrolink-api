@@ -1,5 +1,6 @@
 package dev.ivfrost.hydro_backend.config;
 
+import java.time.Duration;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -22,8 +23,14 @@ public class RedisConfig {
             RedisSerializationContext.SerializationPair.fromSerializer(serializer)
         );
 
+    // The cached identity carries the user row id and roles. A database reset or
+    // a deleted row leaves a stale id that fails every request until eviction.
+    // Role changes also stay invisible without a TTL.
+    RedisCacheConfiguration authConfig = config.entryTtl(Duration.ofMinutes(10));
+
     return RedisCacheManager.builder(factory)
         .cacheDefaults(config)
+        .withCacheConfiguration("authenticatedUserCache", authConfig)
         .build();
   }
 
