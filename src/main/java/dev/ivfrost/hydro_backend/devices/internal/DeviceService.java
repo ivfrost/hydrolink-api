@@ -301,6 +301,7 @@ public class DeviceService {
    * @param identityId the caller's Cognito Identity Pool identity id, resolved server-side,
    *                   used as the IoT policy detach target
    * @param userId     the unlinking user's application ID
+   * @param userSub    the unlinking user's Cognito sub, stable across row id changes
    * @throws DeviceNotFoundException if the device is not found
    * @throws DeviceLinkException     if the device does not belong to the user, or the
    *                                 policy detach failed
@@ -310,11 +311,18 @@ public class DeviceService {
       @CacheEvict(value = "allDevicesCache", allEntries = true)
   })
   @Transactional
-  public void unlinkDevice(DeviceUnlinkRequest req, String identityId, UUID userId) {
+  public void unlinkDevice(
+      DeviceUnlinkRequest req, String identityId, UUID userId, String userSub) {
     Device device = deviceRepository.findByKey(req.deviceKey())
         .orElseThrow(() -> new DeviceNotFoundException(DEVICE_NOT_FOUND_KEY_STR + req.deviceKey()));
 
-    if (device.getUserId() == null || !Objects.equals(device.getUserId(), userId)) {
+    // The cached identity can carry a row id from before a database reset. The
+    // Cognito sub is stable, so accept it as the second ownership proof.
+    UUID ownerId = device.getUserId();
+    boolean ownedByCaller = ownerId != null
+        && (Objects.equals(ownerId, userId)
+            || (userSub != null && !userSub.isBlank() && userSub.equals(device.getUserSub())));
+    if (!ownedByCaller) {
       throw new DeviceLinkException("Device is not linked to this user");
     }
 
@@ -335,7 +343,7 @@ public class DeviceService {
     device.setDisplayOrder(0L);
     device.setLinkedAt(null);
     deviceRepository.save(device);
-    evictUserDeviceCache(userId);
+    evictUserDeviceCache(ownerId);
   }
 
   /**

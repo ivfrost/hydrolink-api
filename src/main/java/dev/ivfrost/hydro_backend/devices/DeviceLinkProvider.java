@@ -13,10 +13,11 @@ public interface DeviceLinkProvider {
   DeviceResponse linkDevice(DeviceLinkRequest req, String userSub, String identityId, UUID userId);
 
   /**
-   * Unlinks a device from a user
+   * Unlinks a device from a user.
    *
    * @param req    the device link request containing the device secret
    * @param userId the user ID to unlink from
+   * @param userSub the caller's Cognito sub, used when the cached row id is stale
    */
-  void unlinkDevice(DeviceUnlinkRequest req, String identityId, UUID userId);
+  void unlinkDevice(DeviceUnlinkRequest req, String identityId, UUID userId, String userSub);
 }

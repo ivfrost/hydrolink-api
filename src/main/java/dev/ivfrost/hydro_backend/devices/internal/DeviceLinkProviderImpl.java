@@ -20,7 +20,7 @@ public class DeviceLinkProviderImpl implements DeviceLinkProvider {
   }
 
   @Override
-  public void unlinkDevice(DeviceUnlinkRequest req, String identityId, UUID userId) {
-    deviceService.unlinkDevice(req, identityId, userId);
+  public void unlinkDevice(DeviceUnlinkRequest req, String identityId, UUID userId, String userSub) {
+    deviceService.unlinkDevice(req, identityId, userId, userSub);
   }
 }

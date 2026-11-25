@@ -103,7 +103,8 @@ public class UserController {
       Authentication authentication,
       @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
     String identityId = cognitoIdentityResolver.resolveIdentityId(idToken(authentication));
-    userService.unlinkDeviceFromCurrentUser(req, identityId, authenticatedUser.id());
+    userService.unlinkDeviceFromCurrentUser(
+        req, identityId, authenticatedUser.id(), authenticatedUser.sub());
     return ResponseEntity.status(HttpStatus.OK)
         .body(ApiResponse.success(HttpStatus.OK, "Device unlinked successfully"));
   }

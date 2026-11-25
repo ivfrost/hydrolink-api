@@ -227,8 +227,9 @@ public class UserService {
   /*
    * Unlink a device from the currently authenticated user.
    */
-  void unlinkDeviceFromCurrentUser(DeviceUnlinkRequest req, String identityId, UUID userId) {
-    deviceLinkProvider.unlinkDevice(req, identityId, userId);
+  void unlinkDeviceFromCurrentUser(
+      DeviceUnlinkRequest req, String identityId, UUID userId, String userSub) {
+    deviceLinkProvider.unlinkDevice(req, identityId, userId, userSub);
   }
 
   /**
