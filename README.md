@@ -197,6 +197,12 @@ After a successful deploy, point DNS at the load balancer. `cdk deploy` prints t
 (`https://<alb-dns>`) and `HydroLinkServiceLoadBalancerDNS` outputs; alias the domain's A record at the
 ALB (or a CNAME), since TLS terminates at the ALB and port 80 redirects to 443.
 
+### Dev IoT rules
+
+`./scripts/dev-iot-rules.sh` prints the state of the dev-only IoT rules and asks
+to enable or disable them. They are outside the CDK stack and match the same
+device topics as the stack rules, so disable them before a production deploy.
+
 ### Teardown and billing
 
 `cdk destroy` removes the whole stack. The RDS instance uses `RemovalPolicy.DESTROY`, so **the database
