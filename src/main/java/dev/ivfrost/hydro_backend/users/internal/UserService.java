@@ -20,6 +20,7 @@ import dev.ivfrost.hydro_backend.users.UserResolutionService;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -256,6 +257,20 @@ public class UserService {
    */
   List<DeviceResponse> getDevicesForCurrentUser() {
     return userDeviceProvider.getUserDevices(getCurrentUserId());
+  }
+
+  /*
+   * Retrieves the online flag for each device of the current user.
+   */
+  Map<String, Boolean> getPresenceForCurrentUser() {
+    return userDeviceProvider.getPresence(getCurrentUserId());
+  }
+
+  /*
+   * Retrieves the cached snapshot of a device owned by the given user.
+   */
+  Optional<String> getCachedState(String deviceKey, String userSub) {
+    return userDeviceProvider.getCachedState(deviceKey, userSub);
   }
 
   /*

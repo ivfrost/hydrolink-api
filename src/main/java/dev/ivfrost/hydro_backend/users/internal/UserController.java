@@ -3,6 +3,7 @@ package dev.ivfrost.hydro_backend.users.internal;
 import dev.ivfrost.hydro_backend.common.ApiResponse;
 import dev.ivfrost.hydro_backend.devices.AdminDeviceLinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceLinkRequest;
+import dev.ivfrost.hydro_backend.devices.DeviceNotFoundException;
 import dev.ivfrost.hydro_backend.devices.DeviceResponse;
 import dev.ivfrost.hydro_backend.devices.DeviceUnlinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
@@ -22,6 +23,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -44,6 +46,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @Tag(name = "Users Module", description = "API endpoints for user management and authentication")
 @RequiredArgsConstructor
@@ -56,47 +60,52 @@ public class UserController {
   private final UserResolutionService userResolutionService;
   private final UserMapper userMapper;
   private final dev.ivfrost.hydro_backend.users.CognitoIdentityResolver cognitoIdentityResolver;
+  private final ObjectMapper objectMapper;
 
   // ======= NON-AUTHENTICATED USERS ENDPOINTS =======
 
   @Operation(
       summary = "Check if username or email is available",
-      description = "Checks if a username or email is available for registration."
-  )
+      description = "Checks if a username or email is available for registration.")
   @GetMapping(value = "/users/validate")
   public ResponseEntity<ApiResponse<Boolean>> validateUsernameEmail(
       @Parameter(description = "Username to check availability for", example = "test_user")
-      @RequestParam(required = false) @Size(min = 3, max = 20) String username,
+          @RequestParam(required = false)
+          @Size(min = 3, max = 20)
+          String username,
       @Parameter(description = "Email to check availability for", example = "test_email@hydro.com")
-      @RequestParam(required = false) @Email String email) {
+          @RequestParam(required = false)
+          @Email
+          String email) {
     return ResponseEntity.status(HttpStatus.OK)
-        .body(ApiResponse.success(HttpStatus.OK, "Validation completed successfully",
-            userService.validateUsernameEmail(username, email)
-        ));
+        .body(
+            ApiResponse.success(
+                HttpStatus.OK,
+                "Validation completed successfully",
+                userService.validateUsernameEmail(username, email)));
   }
 
   // ======= AUTHENTICATED USERS ENDPOINTS =======
 
   @Operation(
       summary = "Link device to current user",
-      description = "Links a device to the currently authenticated user."
-  )
+      description = "Links a device to the currently authenticated user.")
   @PostMapping("/me/devices/link")
   public ResponseEntity<ApiResponse<DeviceResponse>> linkDeviceToCurrentUser(
       @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
       Authentication authentication,
       @Valid @RequestBody DeviceLinkRequest req) {
     String identityId = cognitoIdentityResolver.resolveIdentityId(idToken(authentication));
-    DeviceResponse updatedDevice = userService.linkDeviceToCurrentUser(
-        req, authenticatedUser.sub(), identityId, authenticatedUser.id());
+    DeviceResponse updatedDevice =
+        userService.linkDeviceToCurrentUser(
+            req, authenticatedUser.sub(), identityId, authenticatedUser.id());
     return ResponseEntity.status(HttpStatus.OK)
         .body(ApiResponse.success(HttpStatus.OK, "Device linked successfully", updatedDevice));
   }
 
   @Operation(
       summary = "Unlink device from current user",
-      description = "Unlinks a device from the currently authenticated user."
-  )
+      description = "Unlinks a device from the currently authenticated user.")
   @DeleteMapping("/me/devices/unlink")
   public ResponseEntity<ApiResponse<Void>> unlinkDeviceFromCurrentUser(
       @Valid @RequestBody DeviceUnlinkRequest req,
@@ -119,12 +128,11 @@ public class UserController {
 
   @Operation(
       summary = "Update device information for current user",
-      description = "Updates device information for the currently authenticated user."
-  )
+      description = "Updates device information for the currently authenticated user.")
   @PatchMapping("/me/devices/{deviceKey}")
   public ResponseEntity<ApiResponse<DeviceResponse>> updateDeviceForCurrentUser(
-      @Parameter(description = "Target device key", example = "HYDRO-A7EDS4")
-      @PathVariable String deviceKey,
+      @Parameter(description = "Target device key", example = "HYDRO-A7EDS4") @PathVariable
+          String deviceKey,
       @Valid @RequestBody DeviceUpdateRequest req) {
     DeviceResponse updatedDevice = userService.updateDeviceForCurrentUser(deviceKey, req);
     return ResponseEntity.status(HttpStatus.OK)
@@ -133,12 +141,15 @@ public class UserController {
 
   @Operation(
       summary = "Update devices display order for current user",
-      description = "Persists UI user devices display order for the currently authenticated user."
-  )
+      description = "Persists UI user devices display order for the currently authenticated user.")
   @PutMapping("/me/devices/display-order")
   public ResponseEntity<ApiResponse<DeviceResponse>> updateDeviceDisplayOrderForCurrentUser(
-      @Parameter(description = "List of device IDs in desired display order", example = "[102, 101, 103]")
-      @RequestParam @NotEmpty List<@Positive Long> displayOrder) {
+      @Parameter(
+              description = "List of device IDs in desired display order",
+              example = "[102, 101, 103]")
+          @RequestParam
+          @NotEmpty
+          List<@Positive Long> displayOrder) {
     userService.persistDeviceOrderForCurrentUser(displayOrder);
     return ResponseEntity.status(HttpStatus.OK)
         .body(ApiResponse.success(HttpStatus.OK, "Devices display order updated successfully"));
@@ -146,48 +157,79 @@ public class UserController {
 
   @Operation(
       summary = "Retrieve devices linked to current user",
-      description = "Retrieves all devices linked to the currently authenticated user."
-  )
+      description = "Retrieves all devices linked to the currently authenticated user.")
   @GetMapping("/me/devices")
   public ResponseEntity<ApiResponse<List<DeviceResponse>>> getDevicesForCurrentUser() {
     return ResponseEntity.status(HttpStatus.OK)
-        .body(ApiResponse.success(HttpStatus.OK, "User devices retrieved successfully",
-            userService.getDevicesForCurrentUser()));
+        .body(
+            ApiResponse.success(
+                HttpStatus.OK,
+                "User devices retrieved successfully",
+                userService.getDevicesForCurrentUser()));
   }
 
   @Operation(
       summary = "Get authenticated user's profile",
-      description = "Retrieves the profile of the currently authenticated user."
-  )
+      description = "Retrieves the profile of the currently authenticated user.")
   @GetMapping("/me")
   public ResponseEntity<ApiResponse<UserResponse>> getCurrentUserProfile() {
-    return ResponseEntity.status(HttpStatus.OK).body(ApiResponse.success(HttpStatus.OK,
-        "User profile retrieved successfully", userService.getCurrentUserProfile()));
+    return ResponseEntity.status(HttpStatus.OK)
+        .body(
+            ApiResponse.success(
+                HttpStatus.OK,
+                "User profile retrieved successfully",
+                userService.getCurrentUserProfile()));
   }
 
   @Operation(
       summary = "Update user's account settings",
-      description = "Updates the account settings of the currently authenticated user."
-  )
+      description = "Updates the account settings of the currently authenticated user.")
   @PatchMapping(value = "/me")
   public ResponseEntity<ApiResponse<UserResponse>> updateCurrentUser(
       @Valid @RequestBody UserUpdateRequest userUpdateRequest, Authentication authentication) {
     return ResponseEntity.status(HttpStatus.OK)
-        .body(ApiResponse.success(HttpStatus.OK, "User profile updated successfully",
-            userService.updateCurrentUser(userUpdateRequest, (Jwt) authentication.getCredentials())));
+        .body(
+            ApiResponse.success(
+                HttpStatus.OK,
+                "User profile updated successfully",
+                userService.updateCurrentUser(
+                    userUpdateRequest, (Jwt) authentication.getCredentials())));
   }
 
   @Operation(
       summary = "Sync the account with the current Cognito state",
-      description = "Marks the account email as verified, and promotes a pending email change "
-          + "once Cognito confirms it. The app calls this right after a Cognito sign-in so the "
-          + "local row is created or bound before other requests."
-  )
+      description =
+          "Marks the account email as verified, and promotes a pending email change "
+              + "once Cognito confirms it. The app calls this right after a Cognito sign-in so the "
+              + "local row is created or bound before other requests.")
   @PostMapping("/verify-sync")
-  public ResponseEntity<ApiResponse<UserResponse>> syncVerification(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+  public ResponseEntity<ApiResponse<UserResponse>> syncVerification(
+      @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
     User user = userResolutionService.syncVerificationState(authenticatedUser.sub());
+    return ResponseEntity.ok(
+        ApiResponse.success(
+            HttpStatus.OK,
+            "User email verified successfully",
+            userMapper.userToUserResponse(user)));
+  }
+
+  @GetMapping("/me/devices/presence")
+  public ResponseEntity<ApiResponse<Map<String, Boolean>>> getDevicePresence() {
+    return ResponseEntity.ok(
+        ApiResponse.success(
+            HttpStatus.OK,
+            "Device presence retrieved successfully",
+            userService.getPresenceForCurrentUser()));
+  }
+  
+  @GetMapping("/me/devices/{deviceKey}/state")
+  public ResponseEntity<ApiResponse<JsonNode>> getDeviceState(
+      @PathVariable String deviceKey,
+      @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+    String json = userService.getCachedState(deviceKey, authenticatedUser.sub())
+        .orElseThrow(() -> new DeviceNotFoundException(deviceKey));
     return ResponseEntity.ok(ApiResponse.success(HttpStatus.OK,
-        "User email verified successfully", userMapper.userToUserResponse(user)));
+        "Device state retrieved successfully", objectMapper.readTree(json)));
   }
 
   // ======= ADMIN-ONLY ENDPOINTS =======
@@ -210,13 +252,19 @@ public class UserController {
   @GetMapping(value = "/users/")
   public ResponseEntity<ApiResponse<Page<UserResponse>>> getAllUserProfiles(
       @Parameter(description = "Page number for pagination (1-based index)", example = "1")
-      @RequestParam(required = false) Integer page,
+          @RequestParam(required = false)
+          Integer page,
       @Parameter(description = "Number of user profiles per page", example = "10")
-      @RequestParam(required = false) Integer size) {
-    Pageable pageable = PageRequestBuilder.buildPageRequest(page, size, "createdAt", Direction.DESC);
+          @RequestParam(required = false)
+          Integer size) {
+    Pageable pageable =
+        PageRequestBuilder.buildPageRequest(page, size, "createdAt", Direction.DESC);
     return ResponseEntity.status(HttpStatus.OK)
-        .body(ApiResponse.success(HttpStatus.OK, "User profiles retrieved successfully",
-            userService.getAllUserProfiles(pageable)));
+        .body(
+            ApiResponse.success(
+                HttpStatus.OK,
+                "User profiles retrieved successfully",
+                userService.getAllUserProfiles(pageable)));
   }
 
   @Hidden
@@ -224,11 +272,13 @@ public class UserController {
   @Operation(summary = "Retrieve user profile by ID (Admin only)")
   @GetMapping("/users/{userId}")
   public ResponseEntity<ApiResponse<UserResponse>> getUserProfileById(
-      @Parameter(description = "Target user ID")
-      @PathVariable UUID userId) {
+      @Parameter(description = "Target user ID") @PathVariable UUID userId) {
     return ResponseEntity.status(HttpStatus.OK)
-        .body(ApiResponse.success(HttpStatus.OK, "User profile retrieved successfully",
-            userService.getUserProfileById(userId)));
+        .body(
+            ApiResponse.success(
+                HttpStatus.OK,
+                "User profile retrieved successfully",
+                userService.getUserProfileById(userId)));
   }
 
   @Hidden
@@ -236,8 +286,7 @@ public class UserController {
   @Operation(summary = "Disable user by ID (Admin only)")
   @DeleteMapping("/users/{userId}")
   public ResponseEntity<ApiResponse<Void>> deleteUserById(
-      @Parameter(description = "Target user ID")
-      @PathVariable UUID userId) {
+      @Parameter(description = "Target user ID") @PathVariable UUID userId) {
     userService.disableUserById(userId);
     return ResponseEntity.status(HttpStatus.NO_CONTENT)
         .body(ApiResponse.success(HttpStatus.NO_CONTENT, "User deleted successfully"));

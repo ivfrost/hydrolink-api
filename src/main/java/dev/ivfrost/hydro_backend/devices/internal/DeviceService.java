@@ -1,27 +1,32 @@
 package dev.ivfrost.hydro_backend.devices.internal;
 
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.RemovalCause;
 import dev.ivfrost.hydro_backend.common.RestResponsePage;
-import dev.ivfrost.hydro_backend.config.DeviceProperties;
 import dev.ivfrost.hydro_backend.config.CommandGateway;
+import dev.ivfrost.hydro_backend.config.DeviceProperties;
+import dev.ivfrost.hydro_backend.devices.AdminDeviceUpdateRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceCommandAction;
 import dev.ivfrost.hydro_backend.devices.DeviceCommandCause;
 import dev.ivfrost.hydro_backend.devices.DeviceCommandRequest;
-import dev.ivfrost.hydro_backend.devices.DeviceKeyEncryptionUtil;
-import dev.ivfrost.hydro_backend.devices.DeviceUnlinkRequest;
-import dev.ivfrost.hydro_backend.devices.SecretRotatedEvent;
-import dev.ivfrost.hydro_backend.devices.AdminDeviceUpdateRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceFetchException;
+import dev.ivfrost.hydro_backend.devices.DeviceKeyEncryptionUtil;
 import dev.ivfrost.hydro_backend.devices.DeviceLinkException;
 import dev.ivfrost.hydro_backend.devices.DeviceLinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceMapper;
 import dev.ivfrost.hydro_backend.devices.DeviceNotFoundException;
-import dev.ivfrost.hydro_backend.devices.DeviceProvisionedEvent;
 import dev.ivfrost.hydro_backend.devices.DeviceProvisionRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceProvisionResponse;
+import dev.ivfrost.hydro_backend.devices.DeviceProvisionedEvent;
 import dev.ivfrost.hydro_backend.devices.DeviceResponse;
 import dev.ivfrost.hydro_backend.devices.DeviceSkuException;
+import dev.ivfrost.hydro_backend.devices.DeviceUnlinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
+import dev.ivfrost.hydro_backend.devices.FirmwareVersionComparator;
+import dev.ivfrost.hydro_backend.devices.SecretRotatedEvent;
+import dev.ivfrost.hydro_backend.storage.OTAFileUploadEvent;
+import dev.ivfrost.hydro_backend.storage.OtaUpdateRecord;
+import dev.ivfrost.hydro_backend.storage.OtaUpdateService;
 import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,6 +37,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -48,16 +54,11 @@ import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.security.access.AccessDeniedException;
-import com.github.benmanes.caffeine.cache.Caffeine;
-import dev.ivfrost.hydro_backend.devices.FirmwareVersionComparator;
-import dev.ivfrost.hydro_backend.storage.OTAFileUploadEvent;
-import dev.ivfrost.hydro_backend.storage.OtaUpdateRecord;
-import dev.ivfrost.hydro_backend.storage.OtaUpdateService;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -82,22 +83,25 @@ public class DeviceService {
 
   private final DeviceProperties deviceProperties;
   private final CommandGateway commandGateway;
-  private final com.github.benmanes.caffeine.cache.Cache<String, String> pendingSecretChanges = Caffeine.newBuilder()
-      .expireAfterWrite(Duration.ofMinutes(5))
-      .removalListener((key, value, cause) -> {
-        if (cause == RemovalCause.EXPIRED) {
-          log.warn("Secret rotation timed out for device: {}", key);
-        }
-      })
-      .build();
+  private final com.github.benmanes.caffeine.cache.Cache<String, String> pendingSecretChanges =
+      Caffeine.newBuilder()
+          .expireAfterWrite(Duration.ofMinutes(5))
+          .removalListener(
+              (key, value, cause) -> {
+                if (cause == RemovalCause.EXPIRED) {
+                  log.warn("Secret rotation timed out for device: {}", key);
+                }
+              })
+          .build();
   private final RedisTemplate<String, Object> redisTemplate;
   private final DeviceControlPlaneService deviceControlPlaneService;
   private final DeviceSkuRepository deviceSkuRepository;
   private final ApplicationEventPublisher eventPublisher;
+  private final PresenceService presence;
 
   /**
-   * Registers a device record in this service and generates an ownership secret for linking.
-   * Evicts the global device cache. Admin-only call.
+   * Registers a device record in this service and generates an ownership secret for linking. Evicts
+   * the global device cache. Admin-only call.
    *
    * <p>Operates on the application's <em>device record</em> (identity + linking secret). It does
    * not touch the AWS Thing: the ESP provisions the AWS Thing itself through X.509 fleet
@@ -107,9 +111,10 @@ public class DeviceService {
    * @return the device record response DTO (with the raw ownership secret)
    */
   @Transactional
-  @Caching(evict = {
-      @CacheEvict(value = "allDevicesCache", allEntries = true),
-  })
+  @Caching(
+      evict = {
+        @CacheEvict(value = "allDevicesCache", allEntries = true),
+      })
   public DeviceProvisionResponse provisionDevice(DeviceProvisionRequest req) {
 
     requireKnownSkuAndSameSku(req);
@@ -131,12 +136,12 @@ public class DeviceService {
   }
 
   /**
-   * Registers (or updates) a device record for an ESP32 that is booting, and issues its
-   * ownership secret. Called by the platformio post-build hook with a provisioning token
-   * only when provisioning mode is enabled.
+   * Registers (or updates) a device record for an ESP32 that is booting, and issues its ownership
+   * secret. Called by the platformio post-build hook with a provisioning token only when
+   * provisioning mode is enabled.
    *
-   * <p>This mirrors a booted device into the application's own data as a <em>device record</em>.
-   * It is independent of the AWS Thing: the ESP provisions the AWS Thing itself via X.509 fleet
+   * <p>This mirrors a booted device into the application's own data as a <em>device record</em>. It
+   * is independent of the AWS Thing: the ESP provisions the AWS Thing itself via X.509 fleet
    * provisioning on first boot, which happens over AWS IoT Core and does not come through this
    * endpoint.
    *
@@ -145,29 +150,34 @@ public class DeviceService {
    * @return the device record response DTO (with the raw ownership secret)
    */
   @Transactional
-  @Caching(evict = {
-      @CacheEvict(value = "allDevicesCache", allEntries = true),
-      @CacheEvict(value = "deviceByKeyCache", allEntries = true)
-  })
-  public DeviceProvisionResponse provisionDevice(DeviceProvisionRequest req, String authorizationHeader) {
+  @Caching(
+      evict = {
+        @CacheEvict(value = "allDevicesCache", allEntries = true),
+        @CacheEvict(value = "deviceByKeyCache", allEntries = true)
+      })
+  public DeviceProvisionResponse provisionDevice(
+      DeviceProvisionRequest req, String authorizationHeader) {
     if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
       throw new BadCredentialsException("Missing or invalid Authorization header");
     }
     String token = authorizationHeader.replace("Bearer ", "").trim();
     String provisioningSecret = deviceProperties.provisioningSecret();
-    if (!MessageDigest.isEqual(provisioningSecret.getBytes(StandardCharsets.UTF_8),
+    if (!MessageDigest.isEqual(
+        provisioningSecret.getBytes(StandardCharsets.UTF_8),
         token.getBytes(StandardCharsets.UTF_8))) {
       throw new BadCredentialsException("Invalid provisioning token");
     }
 
     // A linked device belongs to a user. Rotating its secret would invalidate
     // that user's app link, so refuse until the device is unlinked.
-    deviceRepository.findByKey(req.key())
+    deviceRepository
+        .findByKey(req.key())
         .filter(existing -> existing.getUserId() != null)
-        .ifPresent(existing -> {
-          throw new DeviceLinkException(
-              "Device is already linked; unlink it before reprovisioning");
-        });
+        .ifPresent(
+            existing -> {
+              throw new DeviceLinkException(
+                  "Device is already linked; unlink it before reprovisioning");
+            });
 
     requireKnownSkuAndSameSku(req);
     Device device = deviceMapper.deviceProvisionRequestToDevice(req);
@@ -182,8 +192,10 @@ public class DeviceService {
     deviceRepository.upsert(device);
 
     // Retrieve the saved device
-    Device saved = deviceRepository.findByKey(device.getKey())
-        .orElseThrow(() -> new EntityNotFoundException("Device not found after upsert"));
+    Device saved =
+        deviceRepository
+            .findByKey(device.getKey())
+            .orElseThrow(() -> new EntityNotFoundException("Device not found after upsert"));
 
     // The policy must exist before the device can be linked. An after-commit async
     // listener creates it, so the response never waits on AWS. Link also repairs it.
@@ -194,23 +206,26 @@ public class DeviceService {
   }
 
   /**
-   * Rejects an SKU that is missing from the catalog and a re-provision that would change
-   * the SKU of an existing row.
+   * Rejects an SKU that is missing from the catalog and a re-provision that would change the SKU of
+   * an existing row.
    */
   private void requireKnownSkuAndSameSku(DeviceProvisionRequest req) {
     if (!deviceSkuRepository.existsById(req.sku())) {
       throw DeviceSkuException.unknown(req.sku());
     }
-    deviceRepository.findByKey(req.key()).ifPresent(existing -> {
-      if (!req.sku().equals(existing.getSku())) {
-        throw DeviceSkuException.mismatch(req.key(), existing.getSku(), req.sku());
-      }
-    });
+    deviceRepository
+        .findByKey(req.key())
+        .ifPresent(
+            existing -> {
+              if (!req.sku().equals(existing.getSku())) {
+                throw DeviceSkuException.mismatch(req.key(), existing.getSku(), req.sku());
+              }
+            });
   }
 
   /**
-   * Creates the AWS IoT policy after the provisioning transaction commits, on the async
-   * pool. The link flow calls {@code ensureAndAttachDevicePolicy} as the repair path.
+   * Creates the AWS IoT policy after the provisioning transaction commits, on the async pool. The
+   * link flow calls {@code ensureAndAttachDevicePolicy} as the repair path.
    */
   @Async
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -218,8 +233,11 @@ public class DeviceService {
     try {
       deviceControlPlaneService.createDevicePolicy(event.deviceKey());
     } catch (Exception e) {
-      log.error("Failed to create IoT policy for device {} after commit. "
-          + "Link will retry policy creation.", event.deviceKey(), e);
+      log.error(
+          "Failed to create IoT policy for device {} after commit. "
+              + "Link will retry policy creation.",
+          event.deviceKey(),
+          e);
     }
   }
 
@@ -238,30 +256,34 @@ public class DeviceService {
   }
 
   /**
-   * Links an unlinked device to a user using the device secret as ownership proof, and
-   * attaches the device's AWS IoT policy to the caller's Cognito identity so the app can
-   * subscribe to the device's topics.
+   * Links an unlinked device to a user using the device secret as ownership proof, and attaches the
+   * device's AWS IoT policy to the caller's Cognito identity so the app can subscribe to the
+   * device's topics.
    *
-   * @param req        the device link request DTO (contains the device secret)
-   * @param userSub    the linking user's Cognito User Pool sub, stored as the owner
-   * @param identityId the caller's Cognito Identity Pool identity id, resolved server-side,
-   *                   used as the IoT policy attach target
-   * @param userId     the linking user's application ID
+   * @param req the device link request DTO (contains the device secret)
+   * @param userSub the linking user's Cognito User Pool sub, stored as the owner
+   * @param identityId the caller's Cognito Identity Pool identity id, resolved server-side, used as
+   *     the IoT policy attach target
+   * @param userId the linking user's application ID
    * @return the updated device response DTO after linking
-   * @throws DeviceLinkException     if the device is already linked
+   * @throws DeviceLinkException if the device is already linked
    * @throws DeviceNotFoundException if the device is not found
    */
-  @Caching(evict = {
-      @CacheEvict(value = "deviceByKeyCache", allEntries = true),
-      @CacheEvict(value = "allDevicesCache", allEntries = true)
-  })
+  @Caching(
+      evict = {
+        @CacheEvict(value = "deviceByKeyCache", allEntries = true),
+        @CacheEvict(value = "allDevicesCache", allEntries = true)
+      })
   @Transactional
-  public DeviceResponse linkDevice(DeviceLinkRequest req, String userSub, String identityId, UUID userId) {
+  public DeviceResponse linkDevice(
+      DeviceLinkRequest req, String userSub, String identityId, UUID userId) {
 
     // Fetch unlinked device by the deterministic fingerprint of the provided secret
     String fingerprint = encryptionUtil.fingerprint(req.secret());
-    Device device = deviceRepository.findBySecretFingerprint(fingerprint)
-        .orElseThrow(() -> new DeviceNotFoundException("Device not found"));
+    Device device =
+        deviceRepository
+            .findBySecretFingerprint(fingerprint)
+            .orElseThrow(() -> new DeviceNotFoundException("Device not found"));
 
     if (device.getUserId() != null) {
       throw new DeviceLinkException("Device is already linked to a user");
@@ -276,52 +298,61 @@ public class DeviceService {
 
     // identityId is resolved server-side from the caller's ID token, never taken from the
     // request. Attach is deferred to after commit: a rolled-back link must not leave a grant.
-    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-      @Override
-      public void afterCommit() {
-        try {
-          deviceControlPlaneService.ensureAndAttachDevicePolicy(device.getKey(), identityId);
-        } catch (Exception e) {
-          log.error("Failed to attach IoT policy for device {} to identity {} after commit. "
-                  + "Link succeeded but the app cannot yet subscribe to this device's topics.",
-              device.getKey(), identityId, e);
-        }
-      }
-    });
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            try {
+              deviceControlPlaneService.ensureAndAttachDevicePolicy(device.getKey(), identityId);
+            } catch (Exception e) {
+              log.error(
+                  "Failed to attach IoT policy for device {} to identity {} after commit. "
+                      + "Link succeeded but the app cannot yet subscribe to this device's topics.",
+                  device.getKey(),
+                  identityId,
+                  e);
+            }
+          }
+        });
 
     return deviceMapper.deviceToDeviceResponse(device);
   }
 
   /**
-   * Unlinks a device from the given user and clears its ownership, so it can be linked
-   * again later. Detaches the device's AWS IoT policy from the caller's Cognito identity
-   * first, so the app loses access to the device's topics.
+   * Unlinks a device from the given user and clears its ownership, so it can be linked again later.
+   * Detaches the device's AWS IoT policy from the caller's Cognito identity first, so the app loses
+   * access to the device's topics.
    *
-   * @param req        the device unlink request DTO (contains the device key)
-   * @param identityId the caller's Cognito Identity Pool identity id, resolved server-side,
-   *                   used as the IoT policy detach target
-   * @param userId     the unlinking user's application ID
-   * @param userSub    the unlinking user's Cognito sub, stable across row id changes
+   * @param req the device unlink request DTO (contains the device key)
+   * @param identityId the caller's Cognito Identity Pool identity id, resolved server-side, used as
+   *     the IoT policy detach target
+   * @param userId the unlinking user's application ID
+   * @param userSub the unlinking user's Cognito sub, stable across row id changes
    * @throws DeviceNotFoundException if the device is not found
-   * @throws DeviceLinkException     if the device does not belong to the user, or the
-   *                                 policy detach failed
+   * @throws DeviceLinkException if the device does not belong to the user, or the policy detach
+   *     failed
    */
-  @Caching(evict = {
-      @CacheEvict(value = "deviceByKeyCache", allEntries = true),
-      @CacheEvict(value = "allDevicesCache", allEntries = true)
-  })
+  @Caching(
+      evict = {
+        @CacheEvict(value = "deviceByKeyCache", allEntries = true),
+        @CacheEvict(value = "allDevicesCache", allEntries = true)
+      })
   @Transactional
   public void unlinkDevice(
       DeviceUnlinkRequest req, String identityId, UUID userId, String userSub) {
-    Device device = deviceRepository.findByKey(req.deviceKey())
-        .orElseThrow(() -> new DeviceNotFoundException(DEVICE_NOT_FOUND_KEY_STR + req.deviceKey()));
+    Device device =
+        deviceRepository
+            .findByKey(req.deviceKey())
+            .orElseThrow(
+                () -> new DeviceNotFoundException(DEVICE_NOT_FOUND_KEY_STR + req.deviceKey()));
 
     // The cached identity can carry a row id from before a database reset. The
     // Cognito sub is stable, so accept it as the second ownership proof.
     UUID ownerId = device.getUserId();
-    boolean ownedByCaller = ownerId != null
-        && (Objects.equals(ownerId, userId)
-            || (userSub != null && !userSub.isBlank() && userSub.equals(device.getUserSub())));
+    boolean ownedByCaller =
+        ownerId != null
+            && (Objects.equals(ownerId, userId)
+                || (userSub != null && !userSub.isBlank() && userSub.equals(device.getUserSub())));
     if (!ownedByCaller) {
       throw new DeviceLinkException("Device is not linked to this user");
     }
@@ -331,11 +362,13 @@ public class DeviceService {
     try {
       deviceControlPlaneService.detachDevicePolicy(req.deviceKey(), identityId);
     } catch (Exception e) {
-      log.error("Failed to detach IoT policy for device {} from identity {}. "
+      log.error(
+          "Failed to detach IoT policy for device {} from identity {}. "
               + "Unlink aborted, device remains linked to prevent stale AWS access.",
-          req.deviceKey(), identityId, e);
-      throw new DeviceLinkException(
-          "Could not unlink device right now, please try again shortly.");
+          req.deviceKey(),
+          identityId,
+          e);
+      throw new DeviceLinkException("Could not unlink device right now, please try again shortly.");
     }
 
     device.setUserId(null);
@@ -343,15 +376,16 @@ public class DeviceService {
     device.setDisplayOrder(0L);
     device.setLinkedAt(null);
     deviceRepository.save(device);
+    presence.clear(device.getKey());
     evictUserDeviceCache(ownerId);
   }
 
   /**
    * Verify device ownership
    *
-   * @param userId   the user to verify ownership against
+   * @param userId the user to verify ownership against
    * @param deviceKey the device key to verify ownership of
-   * @throws DeviceNotFoundException  if the device is not found
+   * @throws DeviceNotFoundException if the device is not found
    * @throws IllegalArgumentException if the device does not belong to the specified user
    */
   public void verifyDeviceOwnership(UUID userId, String deviceKey) {
@@ -369,7 +403,8 @@ public class DeviceService {
    * @throws DeviceFetchException if no devices are found for the user
    */
   public Page<DeviceResponse> getDevicesByUserId(UUID userId, Pageable pageable) {
-    RestResponsePage<DeviceResponse> devices = deviceCacheService.getDevicesByUserId(userId, pageable);
+    RestResponsePage<DeviceResponse> devices =
+        deviceCacheService.getDevicesByUserId(userId, pageable);
     log.debug("Fetched {} devices for user ID {}", devices.getContent().size(), userId);
     return devices.map(this::signImageUrl);
   }
@@ -387,9 +422,8 @@ public class DeviceService {
   }
 
   /**
-   * Updates fields of a device by its key.
-   * Evicts the device's key based cache, the user ID based cache for both the original and
-   * new user IDs (if changed) and the global device cache.
+   * Updates fields of a device by its key. Evicts the device's key based cache, the user ID based
+   * cache for both the original and new user IDs (if changed) and the global device cache.
    *
    * @param deviceKey the key of the device to update
    * @param req the device update request DTO
@@ -398,11 +432,15 @@ public class DeviceService {
    * @param isAdmin whether the request is made by an admin user
    * @return the updated device response DTO
    * @throws DeviceNotFoundException if the device is not found
-   * @throws AccessDeniedException   if the device does not belong to the requesting user,
-   *                                 or if a non-admin attempts to update restricted fields
+   * @throws AccessDeniedException if the device does not belong to the requesting user, or if a
+   *     non-admin attempts to update restricted fields
    */
-  private DeviceResponse doUpdateDeviceDetails(String deviceKey, DeviceUpdateRequest req,
-      UUID requestingUserId, UUID newUserId, boolean isAdmin)
+  private DeviceResponse doUpdateDeviceDetails(
+      String deviceKey,
+      DeviceUpdateRequest req,
+      UUID requestingUserId,
+      UUID newUserId,
+      boolean isAdmin)
       throws AccessDeniedException {
     Device device = requireDeviceByKey(deviceKey);
 
@@ -443,67 +481,69 @@ public class DeviceService {
   }
 
   /**
-   * Updates fields of a device by its key.
-   * Evicts the device's key based cache, the user ID based cache for the requesting user and the
-   * global device cache.
+   * Updates fields of a device by its key. Evicts the device's key based cache, the user ID based
+   * cache for the requesting user and the global device cache.
    *
    * @param deviceKey the key of the device to update
    * @param req the device update request DTO
    * @param requestingUserId the ID of the currently authenticated user making the request
    * @return the updated device response DTO
    * @throws DeviceNotFoundException if the device is not found
-   * @throws AccessDeniedException   if the device does not belong to the requesting user,
-   *                                 or if a non-admin attempts to update restricted fields
+   * @throws AccessDeniedException if the device does not belong to the requesting user, or if a
+   *     non-admin attempts to update restricted fields
    */
-  @Caching(evict = {
-      @CacheEvict(value = "deviceByKeyCache", key = "#deviceKey"),
-      @CacheEvict(value = "allDevicesCache", allEntries = true)
-  })
+  @Caching(
+      evict = {
+        @CacheEvict(value = "deviceByKeyCache", key = "#deviceKey"),
+        @CacheEvict(value = "allDevicesCache", allEntries = true)
+      })
   @Transactional
-  public DeviceResponse updateDeviceDetails(String deviceKey, DeviceUpdateRequest req,
-      UUID requestingUserId)
+  public DeviceResponse updateDeviceDetails(
+      String deviceKey, DeviceUpdateRequest req, UUID requestingUserId)
       throws AccessDeniedException {
     return doUpdateDeviceDetails(deviceKey, req, requestingUserId, null, false);
   }
 
   /**
-   * Updates fields of a device by its key (admin).
-   * Evicts the device's key based cache, the new owner's user ID based cache for the device's owner
-   * and the global device cache.
+   * Updates fields of a device by its key (admin). Evicts the device's key based cache, the new
+   * owner's user ID based cache for the device's owner and the global device cache.
    *
    * @param deviceKey the key of the device to update
    * @param req the admin device update request DTO
    * @return the updated device response DTO
    * @throws DeviceNotFoundException if the device is not found
-   * @throws AccessDeniedException   if the device does not belong to the requesting user,
-   *                                 or if a non-admin attempts to update restricted fields
+   * @throws AccessDeniedException if the device does not belong to the requesting user, or if a
+   *     non-admin attempts to update restricted fields
    */
-  @Caching(evict = {
-      @CacheEvict(value = "deviceByKeyCache", key = "#deviceKey"),
-      @CacheEvict(value = "allDevicesCache", allEntries = true)
-  })
+  @Caching(
+      evict = {
+        @CacheEvict(value = "deviceByKeyCache", key = "#deviceKey"),
+        @CacheEvict(value = "allDevicesCache", allEntries = true)
+      })
   @Transactional
   public DeviceResponse updateDeviceDetailsAdmin(String deviceKey, AdminDeviceUpdateRequest req)
       throws AccessDeniedException {
-    return doUpdateDeviceDetails(deviceKey,
-        deviceMapper.adminToNonAdminDeviceUpdateRequest(req),
-        null, req.userId(), true);
+    return doUpdateDeviceDetails(
+        deviceKey, deviceMapper.adminToNonAdminDeviceUpdateRequest(req), null, req.userId(), true);
   }
 
   /**
-   * Delete a device by its unique key (Admin only).
-   * Evicts the device's key based cache, the user ID based cache for the device's owner and the
-   * global device cache.
+   * Delete a device by its unique key (Admin only). Evicts the device's key based cache, the user
+   * ID based cache for the device's owner and the global device cache.
    *
    * @param deviceKey the key of the device to delete
    * @throws DeviceNotFoundException if the device is not found
    */
   @Transactional
   public void deleteDeviceByKey(String deviceKey) {
-    Device device = deviceRepository.findByKey(deviceKey)
-        .orElseThrow(() -> new DeviceNotFoundException("Device not found for key: " + deviceKey));
+    Device device =
+        deviceRepository
+            .findByKey(deviceKey)
+            .orElseThrow(
+                () -> new DeviceNotFoundException("Device not found for key: " + deviceKey));
     UUID userId = device.getUserId();
     deviceRepository.delete(device);
+    presence.clear(deviceKey);
 
     // Evict caches manually
     Cache deviceCache = cacheManager.getCache("deviceByKeyCache");
@@ -519,24 +559,23 @@ public class DeviceService {
   /**
    * Persists the order of devices for a specific user. The order is determined by the list of
    * device IDs provided. Called when a user hits save and there was a change in the order of their
-   * devices in the UI.
-   * Evicts the user ID based device cache, the global device cache and the device key based cache.
+   * devices in the UI. Evicts the user ID based device cache, the global device cache and the
+   * device key based cache.
    *
    * @param userId the ID of the user whose device order is being persisted
    * @param deviceIds the list of device IDs in the desired order
    */
   @Caching(
       evict = {
-          @CacheEvict(value = "deviceByUserIdCache", key = "#userId"),
-          @CacheEvict(value = "allDevicesCache", allEntries = true),
-          @CacheEvict(value = "deviceByKeyCache", allEntries = true)
-      }
-  )
+        @CacheEvict(value = "deviceByUserIdCache", key = "#userId"),
+        @CacheEvict(value = "allDevicesCache", allEntries = true),
+        @CacheEvict(value = "deviceByKeyCache", allEntries = true)
+      })
   @Transactional
   public void persistDeviceOrder(UUID userId, List<Long> deviceIds) {
     List<Device> userDevices = deviceRepository.findAllById(deviceIds);
-    Map<Long, Device> deviceMap = userDevices.stream()
-        .collect(Collectors.toMap(Device::getId, Function.identity()));
+    Map<Long, Device> deviceMap =
+        userDevices.stream().collect(Collectors.toMap(Device::getId, Function.identity()));
 
     for (int i = 0; i < deviceIds.size(); i++) {
       Long deviceId = deviceIds.get(i);
@@ -550,6 +589,16 @@ public class DeviceService {
     deviceRepository.saveAll(userDevices);
   }
 
+  public Map<String, Boolean> getPresence(UUID userId) {
+    return deviceRepository.findAllByUserId(userId, Pageable.unpaged()).getContent().stream()
+        .collect(Collectors.toMap(Device::getKey, device -> presence.isOnline(device.getKey())));
+  }
+
+  public Optional<String> getCachedState(String deviceKey, String userSub) {
+    assertOwnership(deviceKey, userSub);
+    return presence.state(deviceKey);
+  }
+
   /*--------------------------*/
   /* Helper Methods */
   /*--------------------------*/
@@ -561,7 +610,8 @@ public class DeviceService {
    * @return the next display order
    */
   private long calculateDeviceOrder(UUID userId) {
-    RestResponsePage<DeviceResponse> devices = deviceCacheService.getDevicesByUserId(userId, Pageable.unpaged());
+    RestResponsePage<DeviceResponse> devices =
+        deviceCacheService.getDevicesByUserId(userId, Pageable.unpaged());
     return devices.stream()
         .map(DeviceResponse::displayOrder)
         .filter(Objects::nonNull)
@@ -571,8 +621,8 @@ public class DeviceService {
   }
 
   /**
-   * Retrieves a device by its unique key.
-   * This method uses caching to reduce database load for frequently accessed device data.
+   * Retrieves a device by its unique key. This method uses caching to reduce database load for
+   * frequently accessed device data.
    *
    * @param deviceKey the key of the device to retrieve
    * @return the device entity
@@ -582,70 +632,74 @@ public class DeviceService {
     return deviceCacheService.getDeviceByKey(deviceKey);
   }
 
-    /**
-     * Regenerates a device's secret.
-     *
-     * <p>Rotation is two-phase and requires the device to be reachable:
-     * <ol>
-     *   <li>{@code DEVICE_ONLINE}: the device must be powered on, connected to
-     *       AWS IoT and subscribed to {@code hydro/{deviceKey}/command}, so
-     *       the {@code SetSecret} command below is actually delivered.</li>
-     *   <li>{@code DEVICE_ACKS}: the device persists the new secret to EEPROM and
-     *       publishes a {@code secret_rotated} status back on
-     *       {@code hydro/{deviceKey}/status}. Only after that ack is received and
-     *       processed (see {@link #confirmSecretRotation}) is the new secret
-     *       written to the database and the pending change cleared.</li>
-     * </ol>
-     *
-     * <p>Until the ack is confirmed the DB keeps the previous secret, so the old
-     * secret continues to authenticate. If the device is offline (or cannot ack),
-     * the staged change is never committed and times out of
-     * {@code pendingSecretChanges} (5 minutes) without taking effect.
-     *
-     * <p>Optionally, ack can be skipped (for example, if the device is known to be offline) or
-     * for testing purposes.</p>
-     *
-     * @param deviceKey the key of the device for which to regenerate the secret
-     * @param requireAck whether to wait for the device to acknowledge before committing
-     * @return the new secret in raw form (stored encrypted)
-     * @throws DeviceNotFoundException if the device is not found
-     */
-    @Transactional
-    public String regenerateDeviceSecret(String deviceKey, boolean requireAck) {
-      requireDeviceByKey(deviceKey);
-      String rawSecret = DeviceKeyEncryptionUtil.generateRandomString(32);
-      log.debug("Regenerated secret for device {}: {}", deviceKey, rawSecret);
+  /**
+   * Regenerates a device's secret.
+   *
+   * <p>Rotation is two-phase and requires the device to be reachable:
+   *
+   * <ol>
+   *   <li>{@code DEVICE_ONLINE}: the device must be powered on, connected to AWS IoT and subscribed
+   *       to {@code hydro/{deviceKey}/command}, so the {@code SetSecret} command below is actually
+   *       delivered.
+   *   <li>{@code DEVICE_ACKS}: the device persists the new secret to EEPROM and publishes a {@code
+   *       secret_rotated} status back on {@code hydro/{deviceKey}/status}. Only after that ack is
+   *       received and processed (see {@link #confirmSecretRotation}) is the new secret written to
+   *       the database and the pending change cleared.
+   * </ol>
+   *
+   * <p>Until the ack is confirmed the DB keeps the previous secret, so the old secret continues to
+   * authenticate. If the device is offline (or cannot ack), the staged change is never committed
+   * and times out of {@code pendingSecretChanges} (5 minutes) without taking effect.
+   *
+   * <p>Optionally, ack can be skipped (for example, if the device is known to be offline) or for
+   * testing purposes.
+   *
+   * @param deviceKey the key of the device for which to regenerate the secret
+   * @param requireAck whether to wait for the device to acknowledge before committing
+   * @return the new secret in raw form (stored encrypted)
+   * @throws DeviceNotFoundException if the device is not found
+   */
+  @Transactional
+  public String regenerateDeviceSecret(String deviceKey, boolean requireAck) {
+    requireDeviceByKey(deviceKey);
+    String rawSecret = DeviceKeyEncryptionUtil.generateRandomString(32);
+    log.debug("Regenerated secret for device {}: {}", deviceKey, rawSecret);
 
-      if (requireAck) {
-        pendingSecretChanges.put(deviceKey, rawSecret);
-        DeviceCommandRequest command = DeviceCommandRequest.builder().action(DeviceCommandAction.SET_SECRET).cause(
-            DeviceCommandCause.MANUAL).secret(rawSecret).build();
-        commandGateway.publishCommand(deviceKey, command);
-        log.debug("Awaiting device {} to acknowledge secret change", deviceKey);
-      } else {
-        Device device = requireDeviceByKey(deviceKey);
-        device.setSecret(encryptionUtil.encrypt(rawSecret));
-        device.setSecretFingerprint(encryptionUtil.fingerprint(rawSecret));
-        deviceRepository.save(device);
-        pendingSecretChanges.invalidate(deviceKey);
-        log.debug("Device {} secret rotated without ack", deviceKey);
-      }
-      return rawSecret;
+    if (requireAck) {
+      pendingSecretChanges.put(deviceKey, rawSecret);
+      DeviceCommandRequest command =
+          DeviceCommandRequest.builder()
+              .action(DeviceCommandAction.SET_SECRET)
+              .cause(DeviceCommandCause.MANUAL)
+              .secret(rawSecret)
+              .build();
+      commandGateway.publishCommand(deviceKey, command);
+      log.debug("Awaiting device {} to acknowledge secret change", deviceKey);
+    } else {
+      Device device = requireDeviceByKey(deviceKey);
+      device.setSecret(encryptionUtil.encrypt(rawSecret));
+      device.setSecretFingerprint(encryptionUtil.fingerprint(rawSecret));
+      deviceRepository.save(device);
+      pendingSecretChanges.invalidate(deviceKey);
+      log.debug("Device {} secret rotated without ack", deviceKey);
     }
+    return rawSecret;
+  }
 
   /**
-   * Confirms the secret rotation for a device. This method is called after the device acknowledges the secret change.
+   * Confirms the secret rotation for a device. This method is called after the device acknowledges
+   * the secret change.
    *
-   * <p>The device echoes back the exact secret it persisted (in the ack's
-   * {@code secret} field), and that value is what gets committed. Using the acked
-   * secret rather than the in-memory {@code pendingSecretChanges} cache prevents
-   * overlapping regenerations or cache expiry from committing the wrong value.
+   * <p>The device echoes back the exact secret it persisted (in the ack's {@code secret} field),
+   * and that value is what gets committed. Using the acked secret rather than the in-memory {@code
+   * pendingSecretChanges} cache prevents overlapping regenerations or cache expiry from committing
+   * the wrong value.
    *
-   * <p>Meant to only be called by the {@link #handleSecretRotated(SecretRotatedEvent)}
-   * event listener, which handles the transaction.</p>
+   * <p>Meant to only be called by the {@link #handleSecretRotated(SecretRotatedEvent)} event
+   * listener, which handles the transaction.
    *
    * <p>Evicts the device's key based cache, the user ID based cache for the device's owner and the
-   * global device cache.</p>
+   * global device cache.
    *
    * @param deviceKey the key of the device for which the secret rotation is being confirmed
    * @param ackPayload the acknowledgment payload received from the device
@@ -700,24 +754,30 @@ public class DeviceService {
   /**
    * Dispatches the OTA update command to devices matching the update's SKU.
    *
-   * <p>A fresh presigned URL is minted from the stored object key on every dispatch so
-   * expired URLs don't strand devices. Devices whose firmware is already at least as
-   * new as the published version are skipped (semver-ish compare; firmware is a
-   * free-form string, not a double).
+   * <p>A fresh presigned URL is minted from the stored object key on every dispatch so expired URLs
+   * don't strand devices. Devices whose firmware is already at least as new as the published
+   * version are skipped (semver-ish compare; firmware is a free-form string, not a double).
    *
-   * <p>Used both by the upload-triggered listener and by the scheduled re-dispatch
-   * that catches devices which were offline when the firmware was first published.
+   * <p>Used both by the upload-triggered listener and by the scheduled re-dispatch that catches
+   * devices which were offline when the firmware was first published.
    *
    * @param update the persisted OTA update to dispatch
    */
   @Transactional
   public void dispatchOtaUpdate(OtaUpdateRecord update) {
     if (update.objectKey() == null) {
-      log.warn("OTA update {} v{} has no object key; nothing to dispatch", update.sku(), update.version());
+      log.warn(
+          "OTA update {} v{} has no object key; nothing to dispatch",
+          update.sku(),
+          update.version());
       return;
     }
 
-    log.info("Dispatching OTA update: {} v{} objectKey={}", update.sku(), update.version(), update.objectKey());
+    log.info(
+        "Dispatching OTA update: {} v{} objectKey={}",
+        update.sku(),
+        update.version(),
+        update.objectKey());
     String binUrl = otaUpdateService.generatePresignedUrl(update.objectKey());
 
     // Get all devices with matching SKU
@@ -731,24 +791,30 @@ public class DeviceService {
     for (Device device : devices) {
       // Skip if already seen this update
       if (device.getLastOtaUpdateId() != null && device.getLastOtaUpdateId() >= update.id()) {
-        log.debug("Update {} already dispatched to device {}; skipping", update.id(), device.getKey());
+        log.debug(
+            "Update {} already dispatched to device {}; skipping", update.id(), device.getKey());
         continue;
       }
       // Skip if firmware already up-to-date (unless forceInstall)
       if (!update.forceInstall()
           && device.getFirmware() != null
           && FirmwareVersionComparator.compare(device.getFirmware(), update.version()) >= 0) {
-        log.info("Device version is already up to date ({} >= {}), skipping OTA update for device {}",
-            device.getFirmware(), update.version(), device.getKey());
+        log.info(
+            "Device version is already up to date ({} >= {}), skipping OTA update for device {}",
+            device.getFirmware(),
+            update.version(),
+            device.getKey());
         continue;
       }
 
       // Announce the update to the device on its announce topic
       log.info("Announcing OTA update to device {}", device.getKey());
-      commandGateway.publishAnnounce(device.getKey(),
+      commandGateway.publishAnnounce(
+          device.getKey(),
           """
           {"action":"OTAUpdate","cause":"Manual","binUrl":"%s","version":"%s","sha256":"%s"}
-          """.formatted(binUrl, update.version(), update.sha256()),
+          """
+              .formatted(binUrl, update.version(), update.sha256()),
           true);
 
       device.setLastOtaUpdateId(update.id());
@@ -768,9 +834,8 @@ public class DeviceService {
   }
 
   /**
-   * Evicts caches for devices that received an OTA update.
-   * This includes the device's individual cache, the user's device list cache,
-   * and the global admin list cache.
+   * Evicts caches for devices that received an OTA update. This includes the device's individual
+   * cache, the user's device list cache, and the global admin list cache.
    */
   private void evictDeviceCaches(List<Device> updatedDevices) {
     Cache userCache = cacheManager.getCache("deviceByUserIdCache");
@@ -798,18 +863,24 @@ public class DeviceService {
   }
 
   /**
-   * Handles a freshly uploaded firmware file. Runs asynchronously after the upload
-   * transaction commits so the device announce fan-out never blocks the upload thread.
+   * Handles a freshly uploaded firmware file. Runs asynchronously after the upload transaction
+   * commits so the device announce fan-out never blocks the upload thread.
    */
   @Async
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void handleOTAFileUploaded(OTAFileUploadEvent event) {
-    log.info("OTA file uploaded: {} v{} forceInstall={}",
-        event.getSku(), event.getFirmwareVersion(), event.isForceInstall());
-    otaUpdateService.getLatestBySku(event.getSku())
+    log.info(
+        "OTA file uploaded: {} v{} forceInstall={}",
+        event.getSku(),
+        event.getFirmwareVersion(),
+        event.isForceInstall());
+    otaUpdateService
+        .getLatestBySku(event.getSku())
         .ifPresentOrElse(
             this::dispatchOtaUpdate,
-            () -> log.warn("No persisted OTA update found for {}; nothing to dispatch", event.getSku()));
+            () ->
+                log.warn(
+                    "No persisted OTA update found for {}; nothing to dispatch", event.getSku()));
   }
 
   /**
@@ -820,8 +891,11 @@ public class DeviceService {
    * @throws DeviceNotFoundException if the device is not found
    */
   public String getSecretByDeviceKey(String deviceKey) {
-    Device device = deviceRepository.findByKey(deviceKey)
-        .orElseThrow(() -> new DeviceNotFoundException("Device not found for key: " + deviceKey));
+    Device device =
+        deviceRepository
+            .findByKey(deviceKey)
+            .orElseThrow(
+                () -> new DeviceNotFoundException("Device not found for key: " + deviceKey));
     return encryptionUtil.decrypt(device.getSecret());
   }
 
@@ -831,28 +905,24 @@ public class DeviceService {
    * @return one wildcard topic filter per device key
    */
   public List<String> getUserDeviceTopics(UUID userId) {
-    List<Device> devices = deviceRepository.findAllByUserId(userId, Pageable.unpaged()).getContent();
-    return devices.stream()
-        .map(device -> "hydro/" + device.getKey() + "/#")
-        .toList();
+    List<Device> devices =
+        deviceRepository.findAllByUserId(userId, Pageable.unpaged()).getContent();
+    return devices.stream().map(device -> "hydro/" + device.getKey() + "/#").toList();
   }
 
   Device requireDeviceByKey(String deviceKey) {
-    return deviceRepository.findByKey(deviceKey)
+    return deviceRepository
+        .findByKey(deviceKey)
         .orElseThrow(() -> new DeviceNotFoundException(deviceKey));
   }
 
-  /**
-   * Publishes a command to a device after confirming the caller owns it.
-   */
+  /** Publishes a command to a device after confirming the caller owns it. */
   public void sendCommand(String deviceKey, String userSub, DeviceCommandRequest commandRequest) {
     assertOwnership(deviceKey, userSub);
     commandGateway.publishCommand(deviceKey, commandRequest);
   }
 
-  /**
-   * Throws if the given user does not own the device.
-   */
+  /** Throws if the given user does not own the device. */
   public void assertOwnership(String deviceKey, String userSub) {
     if (!deviceRepository.existsByKeyAndUserSub(deviceKey, userSub)) {
       throw new AccessDeniedException("Device not owned by user");
@@ -860,8 +930,8 @@ public class DeviceService {
   }
 
   /**
-   * Signs the stored image key into a fresh URL for the response. Rows holding an old
-   * full URL are left as-is.
+   * Signs the stored image key into a fresh URL for the response. Rows holding an old full URL are
+   * left as-is.
    */
   private DeviceResponse signImageUrl(DeviceResponse response) {
     String imageUrl = response.imageUrl();
@@ -869,12 +939,13 @@ public class DeviceService {
       return response;
     }
     try {
-      return response.toBuilder()
-          .imageUrl(otaUpdateService.generatePresignedUrl(imageUrl))
-          .build();
+      return response.toBuilder().imageUrl(otaUpdateService.generatePresignedUrl(imageUrl)).build();
     } catch (Exception e) {
-      log.warn("Could not sign image key {} for device {}; returning key as-is",
-          imageUrl, response.key(), e);
+      log.warn(
+          "Could not sign image key {} for device {}; returning key as-is",
+          imageUrl,
+          response.key(),
+          e);
       return response;
     }
   }
@@ -898,10 +969,7 @@ class DeviceCacheService {
    * @return the device if found
    * @throws DeviceNotFoundException if the device is not found
    */
-  @Cacheable(
-      value = "deviceByKeyCache",
-      key = "#deviceKey"
-  )
+  @Cacheable(value = "deviceByKeyCache", key = "#deviceKey")
   public Device getDeviceByKey(String deviceKey) {
     return requireDeviceByKey(deviceKey);
   }
@@ -915,9 +983,8 @@ class DeviceCacheService {
   @Cacheable(value = "deviceByUserIdCache", key = "#userId + '-' + #pageable")
   public RestResponsePage<DeviceResponse> getDevicesByUserId(UUID userId, Pageable pageable) {
     Page<Device> device = deviceRepository.findAllByUserIdWithPins(userId, pageable);
-    List<DeviceResponse> deviceResponses = device.stream()
-        .map(deviceMapper::deviceToDeviceResponse)
-        .toList();
+    List<DeviceResponse> deviceResponses =
+        device.stream().map(deviceMapper::deviceToDeviceResponse).toList();
     return new RestResponsePage<>(deviceResponses, pageable, device.getTotalElements());
   }
 
@@ -929,14 +996,14 @@ class DeviceCacheService {
   @Cacheable(value = "allDevicesCache", key = "#pageable")
   public RestResponsePage<DeviceResponse> getAllDevices(Pageable pageable) {
     Page<Device> devices = deviceRepository.findAllWithPins(pageable);
-    List<DeviceResponse> deviceResponses = devices.stream()
-        .map(deviceMapper::deviceToDeviceResponse)
-        .toList();
+    List<DeviceResponse> deviceResponses =
+        devices.stream().map(deviceMapper::deviceToDeviceResponse).toList();
     return new RestResponsePage<>(deviceResponses, pageable, devices.getTotalElements());
   }
 
   private Device requireDeviceByKey(String deviceKey) {
-    return deviceRepository.findByKey(deviceKey)
+    return deviceRepository
+        .findByKey(deviceKey)
         .orElseThrow(() -> new DeviceNotFoundException(deviceKey));
   }
 }

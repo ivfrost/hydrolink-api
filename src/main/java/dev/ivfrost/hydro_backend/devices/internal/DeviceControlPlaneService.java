@@ -72,17 +72,19 @@ public class DeviceControlPlaneService {
               "%sstatus",
               "%slogs",
               "%sannounce",
+              "%spresence",
               "%sstatus",
               "%slogs",
-              "%sannounce"
+              "%sannounce",
+              "%spresence"
             ]
           }
         ]
       }
       """.formatted(
         region, accountId,
-        topicFilter, topicFilter, topicFilter,
-        topic, topic, topic);
+        topicFilter, topicFilter, topicFilter, topicFilter,
+        topic, topic, topic, topic);
   }
 
   /**

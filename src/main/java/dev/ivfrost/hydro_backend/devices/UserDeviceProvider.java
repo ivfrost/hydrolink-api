@@ -1,6 +1,8 @@
 package dev.ivfrost.hydro_backend.devices;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface UserDeviceProvider {
@@ -10,4 +12,8 @@ public interface UserDeviceProvider {
   DeviceResponse updateUserDevice(String deviceKey, DeviceUpdateRequest req, UUID reqUserId);
 
   void persistDeviceOrder(UUID reqUserId, List<Long> deviceIds);
+
+  Map<String, Boolean> getPresence(UUID userId);
+
+  Optional<String> getCachedState(String deviceKey, String userSub);
 }

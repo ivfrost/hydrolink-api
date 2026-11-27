@@ -4,6 +4,8 @@ import dev.ivfrost.hydro_backend.devices.DeviceResponse;
 import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
 import dev.ivfrost.hydro_backend.devices.UserDeviceProvider;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
@@ -30,5 +32,15 @@ class UserDeviceProviderImpl implements UserDeviceProvider {
   @Override
   public void persistDeviceOrder(UUID reqUserId, List<Long> deviceIds) {
     deviceService.persistDeviceOrder(reqUserId, deviceIds);
+  }
+
+  @Override
+  public Map<String, Boolean> getPresence(UUID userId) {
+    return deviceService.getPresence(userId);
+  }
+
+  @Override
+  public Optional<String> getCachedState(String deviceKey, String userSub) {
+    return deviceService.getCachedState(deviceKey, userSub);
   }
 }
