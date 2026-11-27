@@ -38,6 +38,7 @@ import software.amazon.awscdk.services.iam.PolicyDocument;
 import software.amazon.awscdk.services.iam.PolicyStatement;
 import software.amazon.awscdk.services.iam.Role;
 import software.amazon.awscdk.services.iam.ServicePrincipal;
+import software.amazon.awscdk.services.iot.CfnTopicRule;
 import software.amazon.awscdk.services.logs.LogGroup;
 import software.amazon.awscdk.services.logs.RetentionDays;
 import software.amazon.awscdk.services.rds.Credentials;
@@ -90,6 +91,44 @@ public class InfraStack extends Stack {
         .deadLetterQueue(
             DeadLetterQueue.builder().queue(deviceStatusDLQ).maxReceiveCount(5).build())
         .removalPolicy(RemovalPolicy.DESTROY)
+        .build();
+
+    // AWS IoT does not forward messages on its own. These rules copy device
+    // messages into the queue, where DeviceSqsIngest reads them. topic(2) is the
+    // device key in hydro/{key}/{leaf}.
+    Role iotRuleRole = Role.Builder.create(this, "HydrolinkIotRuleRole")
+        .assumedBy(ServicePrincipal.Builder.create("iot.amazonaws.com").build())
+        .build();
+    deviceStatusQueue.grantSendMessages(iotRuleRole);
+
+    CfnTopicRule.Builder.create(this, "HydrolinkPresenceRule")
+        .topicRulePayload(CfnTopicRule.TopicRulePayloadProperty.builder()
+            .sql("SELECT *, topic(2) AS deviceKey FROM 'hydro/+/presence'")
+            .awsIotSqlVersion("2016-03-23")
+            .actions(List.of(CfnTopicRule.ActionProperty.builder()
+                .sqs(CfnTopicRule.SqsActionProperty.builder()
+                    .queueUrl(deviceStatusQueue.getQueueUrl())
+                    .roleArn(iotRuleRole.getRoleArn())
+                    .useBase64(false)
+                    .build())
+                .build()))
+            .ruleDisabled(false)
+            .build())
+        .build();
+
+    CfnTopicRule.Builder.create(this, "HydrolinkStatusRule")
+        .topicRulePayload(CfnTopicRule.TopicRulePayloadProperty.builder()
+            .sql("SELECT *, topic(2) AS deviceKey FROM 'hydro/+/status'")
+            .awsIotSqlVersion("2016-03-23")
+            .actions(List.of(CfnTopicRule.ActionProperty.builder()
+                .sqs(CfnTopicRule.SqsActionProperty.builder()
+                    .queueUrl(deviceStatusQueue.getQueueUrl())
+                    .roleArn(iotRuleRole.getRoleArn())
+                    .useBase64(false)
+                    .build())
+                .build()))
+            .ruleDisabled(false)
+            .build())
         .build();
 
     Vpc vpc = Vpc.Builder.create(this, "HydrolinkVPC")
