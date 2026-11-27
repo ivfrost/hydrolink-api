@@ -52,6 +52,13 @@ class DeviceStatusHandlerTest {
   }
 
   @Test
+  void unsupportedStatusVersionWritesNothing() {
+    handler.onStatusMessage("{\"deviceKey\":\"KEY\",\"v\":2,\"stations\":[]}");
+
+    verifyNoInteractions(presence);
+  }
+
+  @Test
   void messageWithoutDeviceKeyWritesNothing() {
     handler.onStatusMessage("{\"presence\":\"online\"}");
 

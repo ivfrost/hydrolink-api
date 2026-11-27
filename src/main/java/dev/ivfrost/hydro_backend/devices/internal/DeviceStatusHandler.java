@@ -13,6 +13,8 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class DeviceStatusHandler {
 
+  private static final int SUPPORTED_STATUS_VERSION = 1;
+
   private final ObjectMapper objectMapper;
   private final ApplicationEventPublisher eventPublisher;
   private final PresenceService presence;
@@ -39,6 +41,13 @@ public class DeviceStatusHandler {
     if ("secret_rotated".equals(event)) {
       eventPublisher.publishEvent(new SecretRotatedEvent(deviceKey, body));
     } else if (root.has("stations")) {
+      int version = root.path("v").asInt(SUPPORTED_STATUS_VERSION);
+      if (version != SUPPORTED_STATUS_VERSION) {
+        log.warn(
+            "Device {} sent status v{}, API supports v{}",
+            deviceKey, version, SUPPORTED_STATUS_VERSION);
+        return;
+      }
       presence.saveState(deviceKey, body);
       log.info("Device {} station status received", deviceKey);
     } else {
