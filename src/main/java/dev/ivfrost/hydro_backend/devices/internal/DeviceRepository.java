@@ -34,14 +34,5 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
 
   Optional<Device> findByKey(String key);
 
-  @Query("SELECT d FROM Device d LEFT JOIN FETCH d.pins WHERE d.key = :key")
-  Optional<Device> findByKeyWithPins(@Param("key") String key);
-
-  @Query("SELECT d FROM Device d LEFT JOIN FETCH d.pins")
-  Page<Device> findAllWithPins(Pageable pageable);
-
-  @Query("SELECT d FROM Device d LEFT JOIN FETCH d.pins WHERE d.userId = :userId")
-  Page<Device> findAllByUserIdWithPins(@Param("userId") UUID userId, Pageable pageable);
-
   boolean existsByKeyAndUserSub(String key, String userSub);
 }

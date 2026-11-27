@@ -2,7 +2,6 @@ package dev.ivfrost.hydro_backend.devices;
 
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
-import java.util.Set;
 import java.util.UUID;
 import lombok.Builder;
 
@@ -23,8 +22,7 @@ public record DeviceResponse(
     @NotNull Instant updatedAt,
     @NotNull Instant linkedAt,
     @NotNull UUID userId,
-    @NotNull Integer displayOrder,
-    @NotNull Set<PinResponse> pins
+    @NotNull Integer displayOrder
 ) {
 
 }

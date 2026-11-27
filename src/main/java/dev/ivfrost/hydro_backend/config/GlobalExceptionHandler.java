@@ -7,8 +7,6 @@ import dev.ivfrost.hydro_backend.devices.DeviceFetchException;
 import dev.ivfrost.hydro_backend.devices.DeviceLinkException;
 import dev.ivfrost.hydro_backend.devices.DeviceNotFoundException;
 import dev.ivfrost.hydro_backend.devices.DeviceSkuException;
-import dev.ivfrost.hydro_backend.devices.PinsNotPersistedException;
-import dev.ivfrost.hydro_backend.devices.PinsNotProvidedException;
 import dev.ivfrost.hydro_backend.devices.ScheduleNotFoundException;
 import dev.ivfrost.hydro_backend.storage.FileDownloadException;
 import dev.ivfrost.hydro_backend.storage.FileUploadException;
@@ -198,22 +196,6 @@ public class GlobalExceptionHandler {
     log.warn("Schedule not found: {}", ex.getMessage());
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(ApiResponse.error(HttpStatus.NOT_FOUND, ErrorCodes.SCHEDULE_NOT_FOUND, ex.getMessage()));
-  }
-
-  @ExceptionHandler(PinsNotPersistedException.class)
-  public ResponseEntity<ApiResponse<Void>> handlePinsNotPersistedException(
-      PinsNotPersistedException ex) {
-    log.error("Pins not persisted: {}", ex.getMessage(), ex);
-    return ResponseEntity.status(HttpStatus.NOT_FOUND)
-        .body(ApiResponse.error(HttpStatus.NOT_FOUND, ErrorCodes.PINS_NOT_PERSISTED, ex.getMessage()));
-  }
-
-  @ExceptionHandler(PinsNotProvidedException.class)
-  public ResponseEntity<ApiResponse<Void>> handlePinsNotProvidedException(
-      PinsNotProvidedException ex) {
-    log.warn("Pins not provided: {}", ex.getMessage());
-    return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-        .body(ApiResponse.error(HttpStatus.BAD_REQUEST, ErrorCodes.PINS_NOT_PROVIDED, ex.getMessage()));
   }
 
   // Handles @Valid on @RequestBody / @RequestPart DTOs

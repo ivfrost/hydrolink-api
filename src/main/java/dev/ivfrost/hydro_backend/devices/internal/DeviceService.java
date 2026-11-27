@@ -982,7 +982,7 @@ class DeviceCacheService {
    */
   @Cacheable(value = "deviceByUserIdCache", key = "#userId + '-' + #pageable")
   public RestResponsePage<DeviceResponse> getDevicesByUserId(UUID userId, Pageable pageable) {
-    Page<Device> device = deviceRepository.findAllByUserIdWithPins(userId, pageable);
+    Page<Device> device = deviceRepository.findAllByUserId(userId, pageable);
     List<DeviceResponse> deviceResponses =
         device.stream().map(deviceMapper::deviceToDeviceResponse).toList();
     return new RestResponsePage<>(deviceResponses, pageable, device.getTotalElements());
@@ -995,7 +995,7 @@ class DeviceCacheService {
    */
   @Cacheable(value = "allDevicesCache", key = "#pageable")
   public RestResponsePage<DeviceResponse> getAllDevices(Pageable pageable) {
-    Page<Device> devices = deviceRepository.findAllWithPins(pageable);
+    Page<Device> devices = deviceRepository.findAll(pageable);
     List<DeviceResponse> deviceResponses =
         devices.stream().map(deviceMapper::deviceToDeviceResponse).toList();
     return new RestResponsePage<>(deviceResponses, pageable, devices.getTotalElements());

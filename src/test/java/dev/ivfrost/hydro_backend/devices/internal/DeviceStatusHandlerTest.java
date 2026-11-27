@@ -1,11 +1,9 @@
 package dev.ivfrost.hydro_backend.devices.internal;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
-import dev.ivfrost.hydro_backend.devices.PinConfigEvent;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -62,11 +60,11 @@ class DeviceStatusHandlerTest {
   }
 
   @Test
-  void pinConfigPublishesTheEvent() {
+  void legacyPinConfigIsIgnored() {
     handler.onStatusMessage(
         "{\"deviceKey\":\"KEY\",\"event\":\"pin_config\",\"pins\":[]}");
 
-    verify(publisher).publishEvent(any(PinConfigEvent.class));
     verifyNoInteractions(presence);
+    verifyNoInteractions(publisher);
   }
 }

@@ -1,6 +1,5 @@
 package dev.ivfrost.hydro_backend.devices.internal;
 
-import dev.ivfrost.hydro_backend.devices.PinConfigEvent;
 import dev.ivfrost.hydro_backend.devices.SecretRotatedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,8 +38,6 @@ public class DeviceStatusHandler {
     String event = root.path("event").asString();
     if ("secret_rotated".equals(event)) {
       eventPublisher.publishEvent(new SecretRotatedEvent(deviceKey, body));
-    } else if ("pin_config".equals(event)) {
-      eventPublisher.publishEvent(new PinConfigEvent(deviceKey, body));
     } else if (root.has("stations")) {
       presence.saveState(deviceKey, body);
       log.info("Device {} station status received", deviceKey);

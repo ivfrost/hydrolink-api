@@ -1,7 +1,6 @@
 -- =============================================
 -- 1. SEQUENCES
 -- =============================================
-CREATE SEQUENCE IF NOT EXISTS pins_seq START WITH 1 INCREMENT BY 50;
 CREATE SEQUENCE IF NOT EXISTS schedule_seq START WITH 1 INCREMENT BY 50;
 CREATE SEQUENCE IF NOT EXISTS revinfo_seq START WITH 1 INCREMENT BY 50;
 
@@ -104,17 +103,6 @@ CREATE TABLE time_window
     CONSTRAINT pk_timewindow PRIMARY KEY (id)
 );
 
--- Pins
-CREATE TABLE pins
-(
-    id         BIGINT                          NOT NULL,
-    pin_number INTEGER                         NOT NULL,
-    mode       VARCHAR(255)                    NOT NULL,
-    device_id  BIGINT                          NOT NULL,
-    updated_at TIMESTAMP(6) WITHOUT TIME ZONE  NOT NULL,
-    CONSTRAINT pk_pins PRIMARY KEY (id)
-);
-
 -- Revision info
 CREATE TABLE revinfo
 (
@@ -142,7 +130,6 @@ ALTER TABLE users ADD CONSTRAINT uc_users_username UNIQUE (username);
 ALTER TABLE users ADD CONSTRAINT uc_users_sub UNIQUE (sub);
 ALTER TABLE users ADD CONSTRAINT uc_users_pending_email UNIQUE (pending_email);
 ALTER TABLE schedule ADD CONSTRAINT uc_schedule_date UNIQUE (date);
-ALTER TABLE pins ADD CONSTRAINT uq_pin_device_number UNIQUE (device_id, pin_number);
 
 -- =============================================
 -- 4. INDEXES
@@ -155,5 +142,4 @@ CREATE INDEX idx_ota_updates_technical_name ON ota_updates (technical_name, crea
 -- =============================================
 ALTER TABLE user_roles ADD CONSTRAINT FK_USER_ROLES_ON_USER FOREIGN KEY (user_id) REFERENCES users (id);
 ALTER TABLE time_window ADD CONSTRAINT FK_TIMEWINDOW_ON_SCHEDULE FOREIGN KEY (schedule_id) REFERENCES schedule (id);
-ALTER TABLE pins ADD CONSTRAINT FK_PINS_ON_DEVICE FOREIGN KEY (device_id) REFERENCES devices (id);
 ALTER TABLE revchanges ADD CONSTRAINT fk_revchanges_on_revinfo FOREIGN KEY (rev) REFERENCES revinfo (rev);
