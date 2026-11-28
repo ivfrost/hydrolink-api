@@ -185,14 +185,13 @@ public class UserController {
       description = "Updates the account settings of the currently authenticated user.")
   @PatchMapping(value = "/me")
   public ResponseEntity<ApiResponse<UserResponse>> updateCurrentUser(
-      @Valid @RequestBody UserUpdateRequest userUpdateRequest, Authentication authentication) {
+      @Valid @RequestBody UserUpdateRequest userUpdateRequest) {
     return ResponseEntity.status(HttpStatus.OK)
         .body(
             ApiResponse.success(
                 HttpStatus.OK,
                 "User profile updated successfully",
-                userService.updateCurrentUser(
-                    userUpdateRequest, (Jwt) authentication.getCredentials())));
+                userService.updateCurrentUser(userUpdateRequest)));
   }
 
   @Operation(

@@ -9,7 +9,6 @@ import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
 import dev.ivfrost.hydro_backend.devices.UserDeviceProvider;
 import dev.ivfrost.hydro_backend.users.AuthenticatedUser;
 import dev.ivfrost.hydro_backend.users.EmailNotVerifiedException;
-import dev.ivfrost.hydro_backend.users.ReauthenticationRequiredException;
 import dev.ivfrost.hydro_backend.users.UserDisabledException;
 import dev.ivfrost.hydro_backend.users.UserMapper;
 import dev.ivfrost.hydro_backend.users.UserResponse;
@@ -17,10 +16,8 @@ import dev.ivfrost.hydro_backend.users.UserUpdateRequest;
 import dev.ivfrost.hydro_backend.users.UsernameTakenException;
 import dev.ivfrost.hydro_backend.users.UserResolutionService;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
@@ -32,7 +29,6 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -140,15 +136,12 @@ public class UserService {
    *
    * @param req the user update request DTO containing fields to update
    * @return {@link UserResponse} containing updated user profile information
-   * @throws IllegalStateException                      if no authenticated user is found, or if
-   *                                                      auth_time is missing from the provided JWT
+   * @throws IllegalStateException                      if no authenticated user is found
    * @throws AuthenticationCredentialsNotFoundException if the user is not found
    * @throws UserDisabledException                      if the user is disabled
-   * @throws ReauthenticationRequiredException          if the user's last authentication is too old
-   *                                                      to change email
    */
   @Transactional
-  UserResponse updateCurrentUser(UserUpdateRequest req, Jwt jwt) {
+  UserResponse updateCurrentUser(UserUpdateRequest req) {
     User user = getCurrentUser();
     if (!user.isEnabled()) {
       throw new UserDisabledException("Account is disabled.");
@@ -163,15 +156,6 @@ public class UserService {
     boolean isChangingUsername = StringUtils.hasText(req.username()) && !req.username().equals(user.getUsername());
 
     if (isChangingEmail) {
-      Long authTimeEpoch = jwt.getClaim("auth_time");
-      if (Objects.isNull(authTimeEpoch)) {
-        throw new IllegalStateException("auth_time is missing from the provided JWT");
-      }
-      Instant authTime = Instant.ofEpochSecond(authTimeEpoch);
-      if (Instant.now().minus(10, ChronoUnit.MINUTES).isAfter(authTime)) {
-        throw new ReauthenticationRequiredException();
-      }
-
       if (isEmailClaimedByAnotherUser(cleanEmail, user.getId())) {
         throw new IllegalArgumentException("Email address is already in use by another account.");
       }
