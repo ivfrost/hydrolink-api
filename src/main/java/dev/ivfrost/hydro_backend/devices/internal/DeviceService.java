@@ -170,23 +170,27 @@ public class DeviceService {
 
     // A linked device belongs to a user. Rotating its secret would invalidate
     // that user's app link, so refuse until the device is unlinked.
-    deviceRepository
-        .findByKey(req.key())
-        .filter(existing -> existing.getUserId() != null)
-        .ifPresent(
-            existing -> {
-              throw new DeviceLinkException(
-                  "Device is already linked; unlink it before reprovisioning");
-            });
+    Optional<Device> existingRecord = deviceRepository.findByKey(req.key());
+    if (existingRecord.isPresent() && existingRecord.get().getUserId() != null) {
+      throw new DeviceLinkException("Device is already linked; unlink it before reprovisioning");
+    }
+    Device existing = existingRecord.orElse(null);
 
     requireKnownSkuAndSameSku(req);
     Device device = deviceMapper.deviceProvisionRequestToDevice(req);
 
-    // Generate and encrypt the device secret. The fingerprint is a deterministic
-    // HMAC tag used for equality lookup, since the ciphertext is randomized.
-    String rawSecret = DeviceKeyEncryptionUtil.generateRandomString(32);
-    device.setSecret(encryptionUtil.encrypt(rawSecret));
-    device.setSecretFingerprint(encryptionUtil.fingerprint(rawSecret));
+    // An existing unlinked device keeps its secret. A device that already holds
+    // one in NVS ignores the serial write, so a rotated secret would never match.
+    String rawSecret;
+    if (existing != null && existing.getSecret() != null) {
+      rawSecret = encryptionUtil.decrypt(existing.getSecret());
+      device.setSecret(existing.getSecret());
+      device.setSecretFingerprint(existing.getSecretFingerprint());
+    } else {
+      rawSecret = DeviceKeyEncryptionUtil.generateRandomString(32);
+      device.setSecret(encryptionUtil.encrypt(rawSecret));
+      device.setSecretFingerprint(encryptionUtil.fingerprint(rawSecret));
+    }
 
     // Save device. The upsert never updates the sku column.
     deviceRepository.upsert(device);

@@ -3,7 +3,6 @@ package dev.ivfrost.hydro_backend.users.internal;
 import dev.ivfrost.hydro_backend.common.ApiResponse;
 import dev.ivfrost.hydro_backend.devices.AdminDeviceLinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceLinkRequest;
-import dev.ivfrost.hydro_backend.devices.DeviceNotFoundException;
 import dev.ivfrost.hydro_backend.devices.DeviceResponse;
 import dev.ivfrost.hydro_backend.devices.DeviceUnlinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
@@ -226,10 +225,19 @@ public class UserController {
   public ResponseEntity<ApiResponse<JsonNode>> getDeviceState(
       @PathVariable String deviceKey,
       @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
-    String json = userService.getCachedState(deviceKey, authenticatedUser.sub())
-        .orElseThrow(() -> new DeviceNotFoundException(deviceKey));
+    // A missing entry means the device has not published a snapshot yet, not
+    // that the device does not exist.
+    JsonNode state = userService.getCachedState(deviceKey, authenticatedUser.sub())
+        .map(json -> {
+          try {
+            return objectMapper.readTree(json);
+          } catch (Exception e) {
+            throw new IllegalStateException("Cached device state is not valid JSON", e);
+          }
+        })
+        .orElse(null);
     return ResponseEntity.ok(ApiResponse.success(HttpStatus.OK,
-        "Device state retrieved successfully", objectMapper.readTree(json)));
+        "Device state retrieved successfully", state));
   }
 
   // ======= ADMIN-ONLY ENDPOINTS =======
