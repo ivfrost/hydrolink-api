@@ -8,7 +8,6 @@ import dev.ivfrost.hydro_backend.devices.DeviceUnlinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
 import dev.ivfrost.hydro_backend.devices.UserDeviceProvider;
 import dev.ivfrost.hydro_backend.users.AuthenticatedUser;
-import dev.ivfrost.hydro_backend.users.CognitoUserSyncService;
 import dev.ivfrost.hydro_backend.users.EmailNotVerifiedException;
 import dev.ivfrost.hydro_backend.users.ReauthenticationRequiredException;
 import dev.ivfrost.hydro_backend.users.UserDisabledException;
@@ -47,7 +46,6 @@ public class UserService {
   private final UserDeviceProvider userDeviceProvider;
   private final DeviceLinkProvider deviceLinkProvider;
   private final UserMapper userMapper;
-  private final CognitoUserSyncService cognitoUserSyncService;
   private final dev.ivfrost.hydro_backend.storage.OtaUpdateService otaUpdateService;
 
   /**
@@ -174,16 +172,12 @@ public class UserService {
         throw new ReauthenticationRequiredException();
       }
 
-      String sub = jwt.getSubject();
-      if (Objects.isNull(sub)) {
-        throw new IllegalStateException("sub is missing from the provided JWT");
-      }
-
       if (isEmailClaimedByAnotherUser(cleanEmail, user.getId())) {
         throw new IllegalArgumentException("Email address is already in use by another account.");
       }
 
-      cognitoUserSyncService.syncUserEmail(sub, cleanEmail);
+      // The app updates the Cognito attribute: that call sends the verification
+      // code. verify-sync promotes the pending address once Cognito verifies it.
       user.setPendingEmail(cleanEmail);
       user.setPendingEmailSetAt(Instant.now());
     }

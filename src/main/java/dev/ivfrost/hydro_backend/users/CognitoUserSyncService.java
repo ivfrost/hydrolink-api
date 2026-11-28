@@ -7,7 +7,6 @@ import software.amazon.awssdk.services.cognitoidentityprovider.CognitoIdentityPr
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminCreateUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminGetUserRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminSetUserPasswordRequest;
-import software.amazon.awssdk.services.cognitoidentityprovider.model.AdminUpdateUserAttributesRequest;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.AttributeType;
 import software.amazon.awssdk.services.cognitoidentityprovider.model.UserNotFoundException;
 
@@ -22,21 +21,6 @@ public class CognitoUserSyncService {
       @Value("${aws.user.pool.id}") String userPoolId) {
     this.cognitoIdentityProviderClient = cognitoIdentityProviderClient;
     this.userPoolId = userPoolId;
-  }
-
-  public void syncUserEmail(String sub, String newEmail) {
-    AttributeType emailAttribute = AttributeType.builder()
-        .name("email")
-        .value(newEmail)
-        .build();
-
-    AdminUpdateUserAttributesRequest request = AdminUpdateUserAttributesRequest.builder()
-        .userPoolId(userPoolId)
-        .username(sub)
-        .userAttributes(emailAttribute)
-        .build();
-
-    cognitoIdentityProviderClient.adminUpdateUserAttributes(request);
   }
 
   /**
