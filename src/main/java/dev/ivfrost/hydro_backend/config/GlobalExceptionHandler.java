@@ -93,7 +93,8 @@ public class GlobalExceptionHandler {
       DeviceNotFoundException ex) {
     log.warn("Device not found: {}", ex.getMessage());
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
-        .body(ApiResponse.error(HttpStatus.NOT_FOUND, ErrorCodes.DEVICE_NOT_FOUND, ex.getMessage()));
+        .body(ApiResponse.error(HttpStatus.NOT_FOUND, ErrorCodes.DEVICE_NOT_FOUND,
+            "Device not found."));
   }
 
   @ExceptionHandler(AccessDeniedException.class)
