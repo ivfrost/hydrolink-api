@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
 @Slf4j
@@ -45,15 +46,31 @@ public class AppDataInit implements ApplicationRunner {
   }
 
   // Identity lives in Cognito now, so the seed creates the Cognito user (dev only)
-  // and stores the returned sub on the local row.
+  // and stores the returned sub on the local row. A signed-in client can bind the
+  // same Cognito user through UserResolutionService while this runs, so adopt an
+  // existing row instead of inserting a duplicate.
   private void seedAdminUser() {
-    if (userRepository.findByUsername(ADMIN_USERNAME).isPresent()) {
-      return;
-    }
+    String adminEmail = seedProperties.adminEmail();
+    User adminUser =
+        userRepository
+            .findByUsername(ADMIN_USERNAME)
+            .or(() -> userRepository.findByEmail(adminEmail))
+            .orElseGet(() -> createAdminUser(adminEmail));
 
+    boolean isAdmin =
+        adminUser.getRoles().stream()
+            .anyMatch(role -> role.getRole() == UserRole.Role.ADMIN);
+    if (!isAdmin) {
+      adminUser.getRoles().add(new UserRole(adminUser, UserRole.Role.ADMIN));
+      userRepository.save(adminUser);
+      log.info("Granted ADMIN to dev user {}", adminUser.getUsername());
+    }
+  }
+
+  private User createAdminUser(String adminEmail) {
     String sub =
         cognitoUserSyncService.ensureDevUser(
-            seedProperties.adminEmail(),
+            adminEmail,
             seedProperties.adminPassword(),
             ADMIN_USERNAME,
             ADMIN_FULL_NAME);
@@ -63,14 +80,22 @@ public class AppDataInit implements ApplicationRunner {
             .sub(sub)
             .username(ADMIN_USERNAME)
             .fullName(ADMIN_FULL_NAME)
-            .email(seedProperties.adminEmail())
+            .email(adminEmail)
             .emailVerified(true)
             .createdAt(Instant.now())
             .updatedAt(Instant.now())
             .build();
     adminUser.getRoles().add(new UserRole(adminUser, UserRole.Role.ADMIN));
-    userRepository.save(adminUser);
-    log.info("Seeded dev admin user bound to Cognito sub {}", sub);
+    try {
+      User saved = userRepository.save(adminUser);
+      log.info("Seeded dev admin user bound to Cognito sub {}", sub);
+      return saved;
+    } catch (DataIntegrityViolationException e) {
+      return userRepository
+          .findByUsername(ADMIN_USERNAME)
+          .or(() -> userRepository.findByEmail(adminEmail))
+          .orElseThrow(() -> e);
+    }
   }
 
   // Device rows require a catalog SKU, so seed the SKU before the devices.
