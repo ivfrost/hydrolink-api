@@ -21,14 +21,12 @@ import org.hibernate.validator.constraints.URL;
         | action            | required fields           |
         |-------------------|---------------------------|
         | SET_SECRET        | secret                    |
-        | SET_NAME          | name                      |
-        | SET_DESCRIPTION   | description               |
-        | SET_IMAGE         | imageUrl                  |
         | OTA_UPDATE        | binUrl                    |
         | SET_SCHEDULE      | date, windows             |
         | START / STOP      | durationMs                |
 
-        `action` and `cause` are always required.
+        `action` and `cause` are always required. Station labels are saved with
+        `PUT /v1/devices/{deviceKey}/stations/{stationIdx}`, not with a command.
         """
 )
 public record DeviceCommandRequest(
@@ -61,28 +59,10 @@ public record DeviceCommandRequest(
     Long durationMs,
 
     @Schema(
-        description = "Station name (SET_NAME)",
-        example = "Tomatoes")
-    @Size(max = 64)
-    String name,
-
-    @Schema(
-        description = "Station description (SET_DESCRIPTION)",
-        example = "Drip line, north bed")
-    @Size(max = 255)
-    String description,
-
-    @Schema(
         description = "Device secret (SET_SECRET); 44-char base64",
         example = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
     @Size(min = 44, max = 44)
     String secret,
-
-    @Schema(
-        description = "Image URL (SET_IMAGE)",
-        example = "https://cdn.example.com/plants/tomato.png")
-    @URL
-    String imageUrl,
 
     @Schema(
         description = "Firmware binary URL (OTA_UPDATE)",

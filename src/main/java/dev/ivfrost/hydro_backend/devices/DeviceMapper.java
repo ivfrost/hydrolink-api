@@ -1,12 +1,15 @@
 package dev.ivfrost.hydro_backend.devices;
 
 import dev.ivfrost.hydro_backend.devices.internal.Device;
+import dev.ivfrost.hydro_backend.devices.internal.Station;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.NullValuePropertyMappingStrategy;
 
-@Mapper(componentModel = "spring", nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
+@Mapper(
+    componentModel = "spring",
+    nullValuePropertyMappingStrategy = NullValuePropertyMappingStrategy.IGNORE)
 public interface DeviceMapper {
 
   DeviceResponse deviceToDeviceResponse(Device device);
@@ -23,6 +26,8 @@ public interface DeviceMapper {
   void updateDeviceFromRequest(DeviceUpdateRequest req, @MappingTarget Device device);
 
   @Mapping(target = "userId", ignore = true)
-  DeviceUpdateRequest adminToNonAdminDeviceUpdateRequest(AdminDeviceUpdateRequest adminDeviceUpdateRequest);
+  DeviceUpdateRequest adminToNonAdminDeviceUpdateRequest(
+      AdminDeviceUpdateRequest adminDeviceUpdateRequest);
 
+  StationResponse stationToStationResponse(Station station);
 }
