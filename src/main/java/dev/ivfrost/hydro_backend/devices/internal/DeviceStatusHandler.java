@@ -18,12 +18,18 @@ public class DeviceStatusHandler {
   private final ObjectMapper objectMapper;
   private final ApplicationEventPublisher eventPublisher;
   private final PresenceService presence;
+  private final SensorService sensorService;
 
   public void onStatusMessage(String body) {
     JsonNode root = objectMapper.readTree(body);
     String deviceKey = root.path("deviceKey").asString();
     if (deviceKey.isBlank()) {
       log.warn("Status message without deviceKey: {}", body);
+      return;
+    }
+
+    if (root.has("node") && root.has("moisture_mv")) {
+      sensorService.recordReading(deviceKey, root);
       return;
     }
 

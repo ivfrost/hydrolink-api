@@ -1,6 +1,7 @@
 package dev.ivfrost.hydro_backend.devices;
 
 import dev.ivfrost.hydro_backend.devices.internal.Device;
+import dev.ivfrost.hydro_backend.devices.internal.Sensor;
 import dev.ivfrost.hydro_backend.devices.internal.Station;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
@@ -30,4 +31,12 @@ public interface DeviceMapper {
       AdminDeviceUpdateRequest adminDeviceUpdateRequest);
 
   StationResponse stationToStationResponse(Station station);
+
+  @Mapping(target = "moistureMv", source = "lastMoistureMv")
+  @Mapping(target = "moisturePct", source = "lastMoisturePct")
+  @Mapping(target = "batteryMv", source = "lastBatteryMv")
+  @Mapping(target = "rssi", source = "lastRssi")
+  @Mapping(target = "snr", source = "lastSnr")
+  @Mapping(target = "flags", source = "lastFlags")
+  SensorResponse sensorToSensorResponse(Sensor sensor);
 }

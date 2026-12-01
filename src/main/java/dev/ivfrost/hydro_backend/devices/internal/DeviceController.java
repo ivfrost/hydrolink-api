@@ -6,6 +6,8 @@ import dev.ivfrost.hydro_backend.devices.DeviceCommandRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceProvisionRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceProvisionResponse;
 import dev.ivfrost.hydro_backend.devices.DeviceResponse;
+import dev.ivfrost.hydro_backend.devices.SensorResponse;
+import dev.ivfrost.hydro_backend.devices.SensorUpdateRequest;
 import dev.ivfrost.hydro_backend.devices.StationResponse;
 import dev.ivfrost.hydro_backend.devices.StationUpdateRequest;
 import dev.ivfrost.hydro_backend.users.AuthenticatedUser;
@@ -51,6 +53,7 @@ public class DeviceController {
 
   private final DeviceService deviceService;
   private final StationService stationService;
+  private final SensorService sensorService;
 
   // ====== AUTHENTICATED APP ENDPOINTS ======
 
@@ -90,6 +93,30 @@ public class DeviceController {
         stationService.updateStation(deviceKey, stationIdx, authenticatedUser.sub(), request);
     return ResponseEntity.ok(
         ApiResponse.success(HttpStatus.OK, "Station updated successfully", station));
+  }
+
+  @Operation(summary = "Get the sensors of a device")
+  @GetMapping("/devices/{deviceKey}/sensors")
+  public ResponseEntity<ApiResponse<List<SensorResponse>>> getSensors(
+      @PathVariable String deviceKey,
+      @AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+    List<SensorResponse> sensors =
+        sensorService.getSensors(deviceKey, authenticatedUser.sub());
+    return ResponseEntity.ok(
+        ApiResponse.success(HttpStatus.OK, "Sensors retrieved successfully", sensors));
+  }
+
+  @Operation(summary = "Update a sensor")
+  @PutMapping("/devices/{deviceKey}/sensors/{nodeId}")
+  public ResponseEntity<ApiResponse<SensorResponse>> updateSensor(
+      @PathVariable String deviceKey,
+      @Min(0) @Max(65535) @PathVariable Integer nodeId,
+      @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+      @Valid @RequestBody SensorUpdateRequest request) {
+    SensorResponse sensor =
+        sensorService.updateSensor(deviceKey, nodeId, authenticatedUser.sub(), request);
+    return ResponseEntity.ok(
+        ApiResponse.success(HttpStatus.OK, "Sensor updated successfully", sensor));
   }
 
   // ======= INTERNAL & DEVICE ENDPOINTS =======

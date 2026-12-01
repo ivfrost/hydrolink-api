@@ -1,5 +1,7 @@
 package dev.ivfrost.hydro_backend.devices.internal;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -16,13 +18,14 @@ import tools.jackson.databind.ObjectMapper;
 class DeviceStatusHandlerTest {
 
   @Mock private PresenceService presence;
+  @Mock private SensorService sensorService;
   @Mock private ApplicationEventPublisher publisher;
 
   private DeviceStatusHandler handler;
 
   @BeforeEach
   void setUp() {
-    handler = new DeviceStatusHandler(new ObjectMapper(), publisher, presence);
+    handler = new DeviceStatusHandler(new ObjectMapper(), publisher, presence, sensorService);
   }
 
   @Test
@@ -64,6 +67,24 @@ class DeviceStatusHandlerTest {
 
     verifyNoInteractions(presence);
     verifyNoInteractions(publisher);
+  }
+
+  @Test
+  void sensorReadingGoesToTheSensorService() {
+    handler.onStatusMessage(
+        "{\"deviceKey\":\"KEY\",\"node\":4660,\"moisture_mv\":1500,"
+            + "\"moisture_pct\":50,\"seq\":1,\"boot\":7,\"ts\":1764600000}");
+
+    verify(sensorService).recordReading(eq("KEY"), any());
+    verifyNoInteractions(presence);
+  }
+
+  @Test
+  void nodeWithoutReadingIsNotTreatedAsASensor() {
+    handler.onStatusMessage("{\"deviceKey\":\"KEY\",\"node\":4660}");
+
+    verifyNoInteractions(sensorService);
+    verifyNoInteractions(presence);
   }
 
   @Test

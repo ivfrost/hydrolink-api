@@ -131,6 +131,21 @@ public class InfraStack extends Stack {
             .build())
         .build();
 
+    CfnTopicRule.Builder.create(this, "HydrolinkSensorsRule")
+        .topicRulePayload(CfnTopicRule.TopicRulePayloadProperty.builder()
+            .sql("SELECT *, topic(2) AS deviceKey FROM 'hydro/+/sensors'")
+            .awsIotSqlVersion("2016-03-23")
+            .actions(List.of(CfnTopicRule.ActionProperty.builder()
+                .sqs(CfnTopicRule.SqsActionProperty.builder()
+                    .queueUrl(deviceStatusQueue.getQueueUrl())
+                    .roleArn(iotRuleRole.getRoleArn())
+                    .useBase64(false)
+                    .build())
+                .build()))
+            .ruleDisabled(false)
+            .build())
+        .build();
+
     Vpc vpc = Vpc.Builder.create(this, "HydrolinkVPC")
         .vpcName("hydrolink-vpc")
         .ipAddresses(IpAddresses.cidr("10.0.0.0/16"))

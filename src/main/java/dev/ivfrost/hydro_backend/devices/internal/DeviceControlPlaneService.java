@@ -65,26 +65,35 @@ public class DeviceControlPlaneService {
             "Resource": "arn:aws:iot:%s:%s:client/${cognito-identity.amazonaws.com:sub}:*"
           },
           {
-            "Sid": "SubOwnedDevice",
+            "Sid": "SubscribeOwnedDevice",
             "Effect": "Allow",
-            "Action": ["iot:Subscribe", "iot:Receive"],
+            "Action": ["iot:Subscribe"],
             "Resource": [
               "%sstatus",
               "%slogs",
               "%sannounce",
               "%spresence",
+              "%ssensors"
+            ]
+          },
+          {
+            "Sid": "ReceiveOwnedDevice",
+            "Effect": "Allow",
+            "Action": ["iot:Receive"],
+            "Resource": [
               "%sstatus",
               "%slogs",
               "%sannounce",
-              "%spresence"
+              "%spresence",
+              "%ssensors"
             ]
           }
         ]
       }
       """.formatted(
         region, accountId,
-        topicFilter, topicFilter, topicFilter, topicFilter,
-        topic, topic, topic, topic);
+        topicFilter, topicFilter, topicFilter, topicFilter, topicFilter,
+        topic, topic, topic, topic, topic);
   }
 
   /**
