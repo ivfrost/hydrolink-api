@@ -85,7 +85,7 @@ public class UserResolutionService {
       user.setSub(sub);
       user.setEmailVerified(emailVerified);
       if (user.getUsername() == null) {
-        user.setUsername(username);
+        user.setUsername(availableUsername(username, email, sub));
       }
       if (user.getFullName() == null) {
         user.setFullName(fullName);
@@ -97,7 +97,7 @@ public class UserResolutionService {
     // User doesn't exist in our DB -> create new row with bound sub
     User newUser = User.builder()
         .sub(sub)
-        .username(username)
+        .username(availableUsername(username, email, sub))
         .fullName(fullName)
         .email(email)
         .emailVerified(emailVerified)
@@ -106,6 +106,24 @@ public class UserResolutionService {
     User saved = userRepository.save(newUser);
     log.info("Created user row {} for Cognito sub {}", saved.getId(), sub);
     return saved;
+  }
+
+  /**
+   * The username column is globally unique, but Cognito only makes
+   * preferred_username unique per pool per sign-up. Two accounts can therefore
+   * carry the same preferred_username; fall back to the email local part, then
+   * to a sub suffix, instead of failing the insert on the unique constraint.
+   */
+  private String availableUsername(String preferred, String email, String sub) {
+    if (preferred != null && !preferred.isBlank()
+        && userRepository.findByUsername(preferred).isEmpty()) {
+      return preferred;
+    }
+    String local = email.contains("@") ? email.substring(0, email.indexOf('@')) : email;
+    if (userRepository.findByUsername(local).isEmpty()) {
+      return local;
+    }
+    return local + "-" + sub.substring(0, Math.min(4, sub.length()));
   }
 
   private void ensureDefaultUserRole(User user) {
