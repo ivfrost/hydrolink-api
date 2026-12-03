@@ -3,6 +3,8 @@ package dev.ivfrost.hydro_backend.storage.internal;
 import dev.ivfrost.hydro_backend.common.ApiResponse;
 import dev.ivfrost.hydro_backend.storage.DownloadedFile;
 import dev.ivfrost.hydro_backend.storage.EmptyFileException;
+import dev.ivfrost.hydro_backend.storage.FileUploadException;
+import dev.ivfrost.hydro_backend.storage.FirmwareImage;
 import dev.ivfrost.hydro_backend.storage.OtaReleaseResponse;
 import dev.ivfrost.hydro_backend.storage.OtaUpdateRecord;
 import dev.ivfrost.hydro_backend.storage.OtaUpdateService;
@@ -60,6 +62,20 @@ public class StorageController {
       @RequestParam("version") @NotBlank @Size(max = 32) String version) {
 
     otaUpdateService.assertPublishable(sku, version);
+
+    byte[] image;
+    try {
+      image = file.getBytes();
+    } catch (java.io.IOException e) {
+      throw new FileUploadException("Failed to read incoming file stream", e);
+    }
+    FirmwareImage.Info info = FirmwareImage.read(image)
+        .orElseThrow(dev.ivfrost.hydro_backend.storage.InvalidFirmwareException::invalidImage);
+    if (!version.equals(info.version())) {
+      throw dev.ivfrost.hydro_backend.storage.InvalidFirmwareException
+          .versionMismatch(version, info.version());
+    }
+
     UploadResponse upload = storageService.uploadFirmwareFile(file, sku, version);
     OtaUpdateRecord release = otaUpdateService.recordFirmwareUpload(sku, version, upload);
 

@@ -27,6 +27,18 @@ public class InvalidFirmwareException extends RuntimeException {
         ErrorCodes.OTA_UNKNOWN_SKU, "Unknown SKU: " + sku);
   }
 
+  public static InvalidFirmwareException versionMismatch(String requested, String actual) {
+    return new InvalidFirmwareException(HttpStatus.BAD_REQUEST,
+        ErrorCodes.OTA_VERSION_MISMATCH,
+        "The image reports version " + actual + ", but " + requested + " was requested.");
+  }
+
+  public static InvalidFirmwareException invalidImage() {
+    return new InvalidFirmwareException(HttpStatus.BAD_REQUEST,
+        ErrorCodes.OTA_IMAGE_INVALID,
+        "The file is not an ESP-IDF application image.");
+  }
+
   public static InvalidFirmwareException duplicate(String sku, String version) {
     return new InvalidFirmwareException(HttpStatus.CONFLICT,
         ErrorCodes.OTA_RELEASE_EXISTS,

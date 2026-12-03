@@ -24,6 +24,8 @@ public final class ErrorCodes {
   public static final String OTA_RELEASE_NOT_FOUND = "OTA_RELEASE_NOT_FOUND";
   public static final String OTA_RELEASE_EXISTS = "OTA_RELEASE_EXISTS";
   public static final String OTA_UNKNOWN_SKU = "OTA_UNKNOWN_SKU";
+  public static final String OTA_VERSION_MISMATCH = "OTA_VERSION_MISMATCH";
+  public static final String OTA_IMAGE_INVALID = "OTA_IMAGE_INVALID";
   public static final String OTA_PUSH_NOT_FOUND = "OTA_PUSH_NOT_FOUND";
   public static final String OTA_PUSH_TARGET_EMPTY = "OTA_PUSH_TARGET_EMPTY";
   public static final String OTA_SKU_MISMATCH = "OTA_SKU_MISMATCH";

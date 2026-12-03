@@ -5,6 +5,8 @@ import dev.ivfrost.hydro_backend.ota.CreateOtaPushRequest;
 import dev.ivfrost.hydro_backend.ota.DeviceOtaStateResponse;
 import dev.ivfrost.hydro_backend.ota.OtaPushResponse;
 import dev.ivfrost.hydro_backend.ota.OtaSettingsRequest;
+import dev.ivfrost.hydro_backend.devices.DeviceSkuProvider;
+import dev.ivfrost.hydro_backend.devices.SkuInfo;
 import dev.ivfrost.hydro_backend.storage.OtaReleaseResponse;
 import dev.ivfrost.hydro_backend.storage.OtaUpdateService;
 import dev.ivfrost.hydro_backend.users.AuthenticatedUser;
@@ -36,6 +38,15 @@ public class OtaController {
 
   private final OtaPushService pushService;
   private final OtaUpdateService otaUpdateService;
+  private final DeviceSkuProvider deviceSkuProvider;
+
+  @PreAuthorize("hasRole('ADMIN')")
+  @Operation(summary = "List the hardware SKUs")
+  @GetMapping("/ota/skus")
+  public ResponseEntity<ApiResponse<List<SkuInfo>>> listSkus() {
+    return ResponseEntity.ok(ApiResponse.success(
+        HttpStatus.OK, "SKUs retrieved", deviceSkuProvider.listSkus()));
+  }
 
   @PreAuthorize("hasRole('ADMIN')")
   @Operation(summary = "List firmware releases")
