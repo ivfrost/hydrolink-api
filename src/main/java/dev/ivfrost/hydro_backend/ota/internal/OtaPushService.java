@@ -98,14 +98,18 @@ public class OtaPushService {
     List<OtaPushDeviceResponse> rows = pushDevices.findByPushIdOrderByIdAsc(pushId).stream()
         .map(OtaPushService::toDeviceResponse)
         .toList();
-    return toResponse(push, release, rows);
+    return toResponse(push, release, rows, true);
   }
 
   @Transactional(readOnly = true)
   public Page<OtaPushResponse> listPushes(Pageable pageable) {
     return pushes.findAllByOrderByCreatedAtDesc(pageable).map(push -> {
       OtaUpdateRecord release = otaUpdateService.getById(push.getOtaUpdateId()).orElse(null);
-      return toResponse(push, release, null);
+      List<OtaPushDeviceResponse> rows =
+          pushDevices.findByPushIdOrderByIdAsc(push.getId()).stream()
+              .map(OtaPushService::toDeviceResponse)
+              .toList();
+      return toResponse(push, release, rows, false);
     });
   }
 
@@ -142,7 +146,10 @@ public class OtaPushService {
   }
 
   private OtaPushResponse toResponse(
-      OtaPush push, OtaUpdateRecord release, List<OtaPushDeviceResponse> rows) {
+      OtaPush push,
+      OtaUpdateRecord release,
+      List<OtaPushDeviceResponse> rows,
+      boolean includeDevices) {
     int total = rows == null ? 0 : rows.size();
     int pending = 0;
     int downloading = 0;
@@ -173,7 +180,7 @@ public class OtaPushService {
         push.getCreatedBy(),
         push.getCreatedAt(),
         total, pending, downloading, applied, failed, skipped,
-        rows);
+        includeDevices ? rows : null);
   }
 
   static OtaPushDeviceResponse toDeviceResponse(OtaPushDevice row) {
