@@ -14,9 +14,11 @@ import org.springframework.stereotype.Component;
 class UserDeviceProviderImpl implements UserDeviceProvider {
 
   private final DeviceService deviceService;
+  private final DeviceRepository deviceRepository;
 
-  UserDeviceProviderImpl(DeviceService deviceService) {
+  UserDeviceProviderImpl(DeviceService deviceService, DeviceRepository deviceRepository) {
     this.deviceService = deviceService;
+    this.deviceRepository = deviceRepository;
   }
 
   @Override
@@ -42,5 +44,10 @@ class UserDeviceProviderImpl implements UserDeviceProvider {
   @Override
   public Optional<String> getCachedState(String deviceKey, String userSub) {
     return deviceService.getCachedState(deviceKey, userSub);
+  }
+
+  @Override
+  public boolean ownsDeviceId(UUID userId, long deviceId) {
+    return deviceRepository.existsByIdAndUserId(deviceId, userId);
   }
 }

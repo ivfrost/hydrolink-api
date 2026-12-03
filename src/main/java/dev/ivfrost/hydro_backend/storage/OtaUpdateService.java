@@ -4,38 +4,32 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Public API of the storage module for querying persisted OTA firmware updates and
- * minting presigned download URLs for stored objects.
+ * Public API of the storage module for the firmware release catalog and presigned downloads.
  */
 public interface OtaUpdateService {
 
   /**
-   * Persists a newly uploaded firmware file and publishes the {@link OTAFileUploadEvent} inside the
-   * same transaction. The event is delivered to listeners only after the transaction commits (see
-   * {@code AFTER_COMMIT} transactional event listeners), so a failed write never triggers a
-   * spurious device notification.
+   * Persists a newly uploaded firmware release.
    *
-   * @param sku      hardware SKU of the firmware
-   * @param version  the published firmware version
-   * @param upload   the upload result produced by
-   *                 {@link dev.ivfrost.hydro_backend.storage.internal.StorageService}
+   * @param sku     hardware SKU of the firmware
+   * @param version the published firmware version
+   * @param upload  the upload result produced by the storage service
+   *
+   * @return the persisted release
    */
-  void recordFirmwareUpload(
-      String sku, String version, boolean forceInstall, UploadResponse upload);
+  OtaUpdateRecord recordFirmwareUpload(String sku, String version, UploadResponse upload);
+
+  Optional<OtaUpdateRecord> getById(long id);
+
+  List<OtaReleaseResponse> listReleases(String sku);
 
   /**
-   * Returns the most recently published OTA update for the given SKU.
+   * Rejects unknown SKUs and duplicate SKU+version pairs.
    */
-  Optional<OtaUpdateRecord> getLatestBySku(String sku);
+  void assertPublishable(String sku, String version);
 
   /**
-   * Returns the most recent OTA update for each SKU that has at least one published update.
-   */
-  List<OtaUpdateRecord> getLatestUpdatesPerSku();
-
-  /**
-   * Mints a fresh presigned GET URL for the stored object, rewritten to the externally
-   * reachable MinIO endpoint.
+   * Mints a fresh presigned GET URL for the stored object.
    */
   String generatePresignedUrl(String objectKey);
 }

@@ -16,4 +16,6 @@ public interface UserDeviceProvider {
   Map<String, Boolean> getPresence(UUID userId);
 
   Optional<String> getCachedState(String deviceKey, String userSub);
+
+  boolean ownsDeviceId(UUID userId, long deviceId);
 }

@@ -22,10 +22,7 @@ import dev.ivfrost.hydro_backend.devices.DeviceResponse;
 import dev.ivfrost.hydro_backend.devices.DeviceSkuException;
 import dev.ivfrost.hydro_backend.devices.DeviceUnlinkRequest;
 import dev.ivfrost.hydro_backend.devices.DeviceUpdateRequest;
-import dev.ivfrost.hydro_backend.devices.FirmwareVersionComparator;
 import dev.ivfrost.hydro_backend.devices.SecretRotatedEvent;
-import dev.ivfrost.hydro_backend.storage.OTAFileUploadEvent;
-import dev.ivfrost.hydro_backend.storage.OtaUpdateRecord;
 import dev.ivfrost.hydro_backend.storage.OtaUpdateService;
 import jakarta.persistence.EntityNotFoundException;
 import java.nio.charset.StandardCharsets;
@@ -755,86 +752,30 @@ public class DeviceService {
     confirmSecretRotation(event.getDeviceKey(), event.getAckPayload());
   }
 
-  /**
-   * Dispatches the OTA update command to devices matching the update's SKU.
-   *
-   * <p>A fresh presigned URL is minted from the stored object key on every dispatch so expired URLs
-   * don't strand devices. Devices whose firmware is already at least as new as the published
-   * version are skipped (semver-ish compare; firmware is a free-form string, not a double).
-   *
-   * <p>Used both by the upload-triggered listener and by the scheduled re-dispatch that catches
-   * devices which were offline when the firmware was first published.
-   *
-   * @param update the persisted OTA update to dispatch
-   */
+
   @Transactional
-  public void dispatchOtaUpdate(OtaUpdateRecord update) {
-    if (update.objectKey() == null) {
-      log.warn(
-          "OTA update {} v{} has no object key; nothing to dispatch",
-          update.sku(),
-          update.version());
+  public void recordReportedFirmware(String deviceKey, String firmware) {
+    if (firmware == null || firmware.isBlank()) {
       return;
     }
-
-    log.info(
-        "Dispatching OTA update: {} v{} objectKey={}",
-        update.sku(),
-        update.version(),
-        update.objectKey());
-    String binUrl = otaUpdateService.generatePresignedUrl(update.objectKey());
-
-    // Get all devices with matching SKU
-    List<Device> devices = deviceRepository.findAllBySku(update.sku());
-    if (devices.isEmpty()) {
-      log.info("No devices found with SKU {} for OTA update", update.sku());
-      return;
-    }
-
-    List<Device> toPersist = new ArrayList<>();
-    for (Device device : devices) {
-      // Skip if already seen this update
-      if (device.getLastOtaUpdateId() != null && device.getLastOtaUpdateId() >= update.id()) {
-        log.debug(
-            "Update {} already dispatched to device {}; skipping", update.id(), device.getKey());
-        continue;
+    deviceRepository.findByKey(deviceKey).ifPresent(device -> {
+      if (!firmware.equals(device.getFirmware())) {
+        device.setFirmware(firmware);
+        deviceRepository.save(device);
+        evictDeviceCaches(List.of(device));
       }
-      // Skip if firmware already up-to-date (unless forceInstall)
-      if (!update.forceInstall()
-          && device.getFirmware() != null
-          && FirmwareVersionComparator.compare(device.getFirmware(), update.version()) >= 0) {
-        log.info(
-            "Device version is already up to date ({} >= {}), skipping OTA update for device {}",
-            device.getFirmware(),
-            update.version(),
-            device.getKey());
-        continue;
-      }
+    });
+  }
 
-      // Announce the update to the device on its announce topic
-      log.info("Announcing OTA update to device {}", device.getKey());
-      commandGateway.publishAnnounce(
-          device.getKey(),
-          """
-          {"action":"OTAUpdate","cause":"Manual","binUrl":"%s","version":"%s","sha256":"%s"}
-          """
-              .formatted(binUrl, update.version(), update.sha256()),
-          true);
-
-      device.setLastOtaUpdateId(update.id());
-      toPersist.add(device);
+  @Transactional
+  public void setAutoUpdate(String deviceKey, boolean enabled) {
+    Device device = deviceRepository.findByKey(deviceKey)
+        .orElseThrow(() -> new DeviceNotFoundException(DEVICE_NOT_FOUND_KEY_STR + deviceKey));
+    if (device.isAutoUpdate() != enabled) {
+      device.setAutoUpdate(enabled);
+      deviceRepository.save(device);
+      evictDeviceCaches(List.of(device));
     }
-
-    if (toPersist.isEmpty()) {
-      log.info("No devices needed OTA update notification.");
-      return;
-    }
-
-    // Save all updated devices
-    deviceRepository.saveAll(toPersist);
-
-    // Evict all affected caches
-    evictDeviceCaches(toPersist);
   }
 
   /**
@@ -864,27 +805,6 @@ public class DeviceService {
     if (allDevicesCache != null) {
       allDevicesCache.clear();
     }
-  }
-
-  /**
-   * Handles a freshly uploaded firmware file. Runs asynchronously after the upload transaction
-   * commits so the device announce fan-out never blocks the upload thread.
-   */
-  @Async
-  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-  public void handleOTAFileUploaded(OTAFileUploadEvent event) {
-    log.info(
-        "OTA file uploaded: {} v{} forceInstall={}",
-        event.getSku(),
-        event.getFirmwareVersion(),
-        event.isForceInstall());
-    otaUpdateService
-        .getLatestBySku(event.getSku())
-        .ifPresentOrElse(
-            this::dispatchOtaUpdate,
-            () ->
-                log.warn(
-                    "No persisted OTA update found for {}; nothing to dispatch", event.getSku()));
   }
 
   /**

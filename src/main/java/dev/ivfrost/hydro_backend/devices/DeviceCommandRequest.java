@@ -10,7 +10,6 @@ import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.Builder;
-import org.hibernate.validator.constraints.URL;
 
 @Builder
 @Schema(
@@ -21,7 +20,6 @@ import org.hibernate.validator.constraints.URL;
         | action            | required fields           |
         |-------------------|---------------------------|
         | SET_SECRET        | secret                    |
-        | OTA_UPDATE        | binUrl                    |
         | SET_SCHEDULE      | date, windows             |
         | START / STOP      | durationMs                |
 
@@ -63,12 +61,6 @@ public record DeviceCommandRequest(
         example = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
     @Size(min = 44, max = 44)
     String secret,
-
-    @Schema(
-        description = "Firmware binary URL (OTA_UPDATE)",
-        example = "https://cdn.example.com/fw/hydro-1.2.0.bin")
-    @URL
-    String binUrl,
 
     @Schema(
         description = "Schedule start date (SET_SCHEDULE)",

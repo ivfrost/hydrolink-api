@@ -18,6 +18,16 @@ public final class ErrorCodes {
   public static final String DEVICE_SKU_UNKNOWN = "DEVICE_SKU_UNKNOWN";
   public static final String DEVICE_SKU_CONFLICT = "DEVICE_SKU_CONFLICT";
   public static final String SCHEDULE_NOT_FOUND = "SCHEDULE_NOT_FOUND";
+  public static final String DEVICE_OFFLINE = "DEVICE_OFFLINE";
+
+  // OTA
+  public static final String OTA_RELEASE_NOT_FOUND = "OTA_RELEASE_NOT_FOUND";
+  public static final String OTA_RELEASE_EXISTS = "OTA_RELEASE_EXISTS";
+  public static final String OTA_UNKNOWN_SKU = "OTA_UNKNOWN_SKU";
+  public static final String OTA_PUSH_NOT_FOUND = "OTA_PUSH_NOT_FOUND";
+  public static final String OTA_PUSH_TARGET_EMPTY = "OTA_PUSH_TARGET_EMPTY";
+  public static final String OTA_SKU_MISMATCH = "OTA_SKU_MISMATCH";
+  public static final String OTA_NOT_AVAILABLE = "OTA_NOT_AVAILABLE";
 
   // Storage
   public static final String FILE_UPLOAD_EXCEPTION = "FILE_UPLOAD_EXCEPTION";

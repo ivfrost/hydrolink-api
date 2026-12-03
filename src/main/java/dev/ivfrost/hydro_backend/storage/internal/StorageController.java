@@ -3,7 +3,10 @@ package dev.ivfrost.hydro_backend.storage.internal;
 import dev.ivfrost.hydro_backend.common.ApiResponse;
 import dev.ivfrost.hydro_backend.storage.DownloadedFile;
 import dev.ivfrost.hydro_backend.storage.EmptyFileException;
+import dev.ivfrost.hydro_backend.storage.OtaReleaseResponse;
+import dev.ivfrost.hydro_backend.storage.OtaUpdateRecord;
 import dev.ivfrost.hydro_backend.storage.OtaUpdateService;
+import dev.ivfrost.hydro_backend.users.AuthenticatedUser;
 import dev.ivfrost.hydro_backend.storage.UploadResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -12,6 +15,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +26,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,30 +47,30 @@ public class StorageController {
 
   private final StorageService storageService;
   private final OtaUpdateService otaUpdateService;
+  private final FileAccessService fileAccessService;
 
   @PreAuthorize("hasRole('ADMIN')")
   @PostMapping(path = "/storage/firmware/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ResponseEntity<ApiResponse<UploadResponse>> uploadFirmwareFile(
+  public ResponseEntity<ApiResponse<OtaReleaseResponse>> uploadFirmwareFile(
       @Parameter(description = "Binary file stream sent from client app", schema = @Schema(type = "string", format = "binary"))
       @RequestPart("file") MultipartFile file,
       @Parameter(description = "Hardware SKU of the firmware being uploaded", example = "HELTEC-ESP32S3-LORA-V4-16M-8R")
       @RequestParam("sku") @NotBlank String sku,
-      @Parameter(description = "Version of the firmware being uploaded", example = "1.0.0")
-      @RequestParam("version") @NotBlank String version,
-      @Parameter(description = "Force devices to install even when already on this version")
-      @RequestParam(value = "forceInstall", defaultValue = "false") boolean forceInstall) {
+      @Parameter(description = "Version of the firmware being uploaded", example = "0.2.0")
+      @RequestParam("version") @NotBlank @Size(max = 32) String version) {
 
-    UploadResponse uploadResponse = storageService.uploadFirmwareFile(file, sku, version);
-
-    // Persist the update and publish the OTA event inside the same transaction. The
-    // listener only fires after commit, so a failed write never notifies devices.
-    otaUpdateService.recordFirmwareUpload(sku, version, forceInstall, uploadResponse);
+    otaUpdateService.assertPublishable(sku, version);
+    UploadResponse upload = storageService.uploadFirmwareFile(file, sku, version);
+    OtaUpdateRecord release = otaUpdateService.recordFirmwareUpload(sku, version, upload);
 
     return ResponseEntity.ok(
         ApiResponse.success(
             HttpStatus.OK,
             "Firmware file uploaded successfully for " + sku + " version " + version,
-            uploadResponse
+            new OtaReleaseResponse(
+                release.id(), release.sku(), release.version(), release.objectKey(),
+                release.sha256(), release.sizeBytes(), release.forceInstall(),
+                release.createdAt())
         )
     );
   }
@@ -135,8 +140,10 @@ public class StorageController {
   @GetMapping("/storage/files")
   public ResponseEntity<Resource> getFile(
       @Parameter(description = "Storage key of the object to retrieve", example = "areas/3821/image.png")
-      @RequestParam("key") @NotBlank String objectKey) {
+      @RequestParam("key") @NotBlank String objectKey,
+      @AuthenticationPrincipal AuthenticatedUser user) {
 
+    fileAccessService.assertCanRead(user, objectKey);
     log.debug("Received request to retrieve file key: {}", objectKey);
 
     DownloadedFile file = storageService.downloadFile(objectKey);

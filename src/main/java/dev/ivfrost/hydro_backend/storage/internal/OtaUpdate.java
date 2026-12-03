@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.Size;
 import java.io.Serial;
 import java.io.Serializable;
@@ -21,8 +22,10 @@ import org.hibernate.annotations.CreationTimestamp;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Table(name = "ota_updates", indexes = @Index(
-    name = "idx_ota_updates_sku", columnList = "sku, created_at"))
+@Table(name = "ota_updates",
+    indexes = @Index(name = "idx_ota_updates_sku", columnList = "sku, created_at"),
+    uniqueConstraints = @UniqueConstraint(
+        name = "uc_ota_updates_sku_version", columnNames = {"sku", "version"}))
 @Entity
 public class OtaUpdate implements Serializable {
 

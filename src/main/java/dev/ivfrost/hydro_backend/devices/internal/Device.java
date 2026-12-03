@@ -111,6 +111,9 @@ public class Device implements Serializable {
   @Column(name = "user_sub")
   private String userSub;
 
+  @Column(name = "auto_update", nullable = false)
+  private boolean autoUpdate;
+
   @Column(name = "display_order")
   private Long displayOrder;
 }

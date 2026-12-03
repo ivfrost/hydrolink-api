@@ -8,7 +8,6 @@ public enum DeviceCommandAction {
   REBOOT("Reboot"),
   GET_STATUS("GetStatus"),
   SET_SECRET("SetSecret"),
-  OTA_UPDATE("OtaUpdate"),
   SET_SCHEDULE("SetSchedule");
 
   public final String label;

@@ -9,7 +9,9 @@ import dev.ivfrost.hydro_backend.devices.DeviceNotFoundException;
 import dev.ivfrost.hydro_backend.devices.DeviceSkuException;
 import dev.ivfrost.hydro_backend.devices.ScheduleNotFoundException;
 import dev.ivfrost.hydro_backend.storage.FileDownloadException;
+import dev.ivfrost.hydro_backend.ota.OtaException;
 import dev.ivfrost.hydro_backend.storage.FileUploadException;
+import dev.ivfrost.hydro_backend.storage.InvalidFirmwareException;
 import dev.ivfrost.hydro_backend.users.UserDisabledException;
 import dev.ivfrost.hydro_backend.users.EmailNotVerifiedException;
 import dev.ivfrost.hydro_backend.users.ReauthenticationRequiredException;
@@ -288,5 +290,19 @@ public class GlobalExceptionHandler {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
         .body(ApiResponse.error(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodes.AWS_UNAVAILABLE,
             "Sign-in service is temporarily unavailable."));
+  }
+
+  @ExceptionHandler(OtaException.class)
+  public ResponseEntity<ApiResponse<Void>> handleOtaException(OtaException ex) {
+    log.warn("OTA request rejected: {}", ex.getMessage());
+    return ResponseEntity.status(ex.status())
+        .body(ApiResponse.error(ex.status(), ex.code(), ex.getMessage()));
+  }
+
+  @ExceptionHandler(InvalidFirmwareException.class)
+  public ResponseEntity<ApiResponse<Void>> handleInvalidFirmware(InvalidFirmwareException ex) {
+    log.warn("Firmware rejected: {}", ex.getMessage());
+    return ResponseEntity.status(ex.status())
+        .body(ApiResponse.error(ex.status(), ex.code(), ex.getMessage()));
   }
 }

@@ -19,13 +19,15 @@ class DeviceStatusHandlerTest {
 
   @Mock private PresenceService presence;
   @Mock private SensorService sensorService;
+  @Mock private DeviceService deviceService;
   @Mock private ApplicationEventPublisher publisher;
 
   private DeviceStatusHandler handler;
 
   @BeforeEach
   void setUp() {
-    handler = new DeviceStatusHandler(new ObjectMapper(), publisher, presence, sensorService);
+    handler = new DeviceStatusHandler(
+        new ObjectMapper(), publisher, presence, sensorService, deviceService);
   }
 
   @Test

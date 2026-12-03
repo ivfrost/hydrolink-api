@@ -35,4 +35,8 @@ public interface DeviceRepository extends JpaRepository<Device, Long> {
   Optional<Device> findByKey(String key);
 
   boolean existsByKeyAndUserSub(String key, String userSub);
+
+  List<Device> findByUserIdAndSku(UUID userId, String sku);
+
+  boolean existsByIdAndUserId(Long id, UUID userId);
 }

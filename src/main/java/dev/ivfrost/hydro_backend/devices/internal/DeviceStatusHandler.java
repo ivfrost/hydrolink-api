@@ -1,5 +1,6 @@
 package dev.ivfrost.hydro_backend.devices.internal;
 
+import dev.ivfrost.hydro_backend.devices.DeviceOtaStatusEvent;
 import dev.ivfrost.hydro_backend.devices.SecretRotatedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +20,7 @@ public class DeviceStatusHandler {
   private final ApplicationEventPublisher eventPublisher;
   private final PresenceService presence;
   private final SensorService sensorService;
+  private final DeviceService deviceService;
 
   public void onStatusMessage(String body) {
     JsonNode root = objectMapper.readTree(body);
@@ -46,7 +48,10 @@ public class DeviceStatusHandler {
     String event = root.path("event").asString();
     if ("secret_rotated".equals(event)) {
       eventPublisher.publishEvent(new SecretRotatedEvent(deviceKey, body));
-    } else if (root.has("stations")) {
+      return;
+    }
+
+    if (root.has("stations")) {
       int version = root.path("v").asInt(SUPPORTED_STATUS_VERSION);
       if (version != SUPPORTED_STATUS_VERSION) {
         log.warn(
@@ -54,11 +59,21 @@ public class DeviceStatusHandler {
             deviceKey, version, SUPPORTED_STATUS_VERSION);
         return;
       }
+      String firmware = root.path("firmware").asString();
+      if (!firmware.isBlank()) {
+        deviceService.recordReportedFirmware(deviceKey, firmware);
+      }
+      if (root.has("ota")) {
+        eventPublisher.publishEvent(
+            new DeviceOtaStatusEvent(deviceKey, firmware, root.get("ota")));
+      }
       presence.saveState(deviceKey, body);
       log.info("Device {} station status received", deviceKey);
-    } else {
-      log.warn(
-          "Status message without presence, event, or stations for device {}: {}", deviceKey, body);
+      return;
     }
+
+    log.warn(
+        "Status message without presence, event, or stations for device {}: {}",
+        deviceKey, body);
   }
 }
