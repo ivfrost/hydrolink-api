@@ -1,0 +1,58 @@
+[
+  {
+    "label": "Spring: run dev",
+    "command": "set -a; . ./.env; set +a; JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Spring: run stage",
+    "command": "set -a; . ./.env; set +a; JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw spring-boot:run -Dspring-boot.run.profiles=stage",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Spring: run prod",
+    "command": "set -a; . ./.env; set +a; JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw spring-boot:run -Dspring-boot.run.profiles=prod",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Spring: test",
+    "command": "JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw clean test -Dtest='PresenceServiceTest,DeviceStatusHandlerTest,DeviceServicePresenceTest,PresenceServiceRedisTest'",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Maven: compile",
+    "command": "JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw compile",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Maven: package (skip tests)",
+    "command": "JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw -DskipTests package",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Maven: clean",
+    "command": "JAVA_HOME=$HOME/.sdkman/candidates/java/25-tem ./mvnw clean",
+    "shell": { "program": "bash" },
+    "cwd": "$GRAM_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  }
+]

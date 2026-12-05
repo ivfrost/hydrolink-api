@@ -1,0 +1,40 @@
+[
+  {
+    "label": "API: run (dev, script)",
+    "command": "./scripts/run_dev.sh",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Spring: test",
+    "command": "./scripts/test_podman.sh",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Maven: compile",
+    "command": "./scripts/mvn25.sh",
+    "args": ["compile"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Maven: package (skip tests)",
+    "command": "./scripts/mvn25.sh",
+    "args": ["-DskipTests", "package"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  },
+  {
+    "label": "Maven: clean",
+    "command": "./scripts/mvn25.sh",
+    "args": ["clean"],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false
+  }
+]
